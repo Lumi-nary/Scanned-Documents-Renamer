@@ -38,6 +38,47 @@ class TestClientManager(unittest.TestCase):
         self.assertEqual(format_client_name("CASCADE VENTURES, CORP"), "Cascade Ventures, Corp")
         self.assertEqual(format_client_name("VERTEX CONSULTANCY, OPC"), "Vertex Consultancy, OPC")
         self.assertEqual(format_client_name("ATLAS PHARMACEUTICALS, INC."), "Atlas Pharmaceuticals, Inc.")
+        self.assertEqual(format_client_name("1SAMPLE INC."), "1Sample Inc.")
+        self.assertEqual(format_client_name("1sample Inc."), "1Sample Inc.")
+
+    def test_extract_client_name_sec_receipt_and_gis(self):
+        from src.client_manager import extract_client_name_from_pdf
+        sec_receipt_text = """
+SECURITIES AND EXCHANGE COMMISSION
+The following document has been received:
+Receiving: SAMPLE RECEIVING DESK
+Receipt Date and Time: October 9, 2025 02:30:00 PM
+
+Company Information
+SEC Registration No.: CS000000001
+Company Name: 1SAMPLE INC.
+Industry Classification: G47722
+Company Type: Stock Corporation
+
+Document Information
+Document ID: OST00000000000000001
+Document Type: GENERAL_INFORMATION_SHEET
+Document Code: GIS
+Period Covered: June 6, 2025
+"""
+        cname = extract_client_name_from_pdf("dummy.pdf", text_p1=sec_receipt_text, text_full=sec_receipt_text)
+        self.assertEqual(cname, "1Sample Inc")
+
+        sec_gis_text = """
+AMENDED GENERAL INFORMATION SHEET (GIS)
+FOR THE YEAR 2025
+STOCK CORPORATION
+GENERAL INSTRUCTIONS:
+3. THIS GIS SHALL BE ACCOMPLISHED IN ENGLISH AND CERTIFIED AND SWORN TO BY THE CORPORATE SECRETARY OF THE CORPORATION.
+CORPORATE NAME: 1sample Inc. doing business under the name and style of 1Sample Training Center
+ACTUAL DATE OF ANNUAL MEETING: June 6, 2025
+"""
+        cname2 = extract_client_name_from_pdf("dummy.pdf", text_p1=sec_gis_text, text_full=sec_gis_text)
+        self.assertEqual(cname2, "1Sample Inc")
+
+        # Test combined pages: Page 1 receipt + Page 2 GIS (with boilerplate 'CORPORATE SECRETARY OF THE CORPORATION')
+        cname_combined = extract_client_name_from_pdf("dummy.pdf", text_p1=sec_receipt_text, text_full=sec_receipt_text + "\n" + sec_gis_text)
+        self.assertEqual(cname_combined, "1Sample Inc")
 
 
 

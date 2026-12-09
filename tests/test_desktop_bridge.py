@@ -23,7 +23,8 @@ class TestDesktopBridgeAPI(unittest.TestCase):
         )
         self.config.save(self.settings_file)
 
-        self.daemon = PipelineDaemon(config=self.config, settings_file=self.settings_file)
+        self.daemon = PipelineDaemon(config=self.config, settings_file=self.settings_file,
+                                     instructions_file=os.path.join(self.temp_dir, "instructions.json"))
         self.api = DesktopBridgeAPI(daemon=self.daemon, settings_file=self.settings_file)
 
     def tearDown(self):
@@ -68,6 +69,30 @@ class TestDesktopBridgeAPI(unittest.TestCase):
         stop_res = self.api.stop_pipeline()
         self.assertTrue(stop_res["success"])
         self.assertFalse(self.daemon.is_running)
+
+    def test_save_running_provider_activates_new_endpoint_and_model(self):
+        self.api.start_pipeline()
+
+        result = self.api.save_settings({"provider": "ollama"})
+
+        self.assertTrue(result["success"])
+        self.assertEqual(result["enqueued_count"], 0)
+        self.assertEqual(self.daemon.dispatcher.base_url, "http://localhost:11434/v1")
+        self.assertEqual(self.daemon.dispatcher.model_name, "gemma4:e4b")
+        self.assertFalse(self.daemon.dispatcher.mock_mode)
+        self.assertEqual(self.daemon.dispatcher.api_key, "")
+
+    def test_custom_endpoint_validation_and_persistence(self):
+        invalid = self.api.save_settings({"provider": "custom", "base_url": "localhost", "model_name": "vision"})
+        self.assertFalse(invalid["success"])
+        self.assertEqual(self.daemon.config.provider, "mock")
+
+        result = self.api.save_settings({"provider": "custom", "base_url": "http://localhost:8000/v1/",
+                                         "model_name": "vision"})
+        self.assertTrue(result["success"])
+        self.assertEqual(PipelineConfig.load(self.settings_file).base_url, "http://localhost:8000/v1")
+        self.assertTrue(self.api.save_settings({"num_workers": 4})["success"])
+        self.assertEqual(self.daemon.config.model_name, "vision")
 
     def test_active_client_methods(self):
         self.api.start_pipeline()

@@ -6,20 +6,16 @@ import queue
 import time
 import threading
 import logging
-from typing import Optional, List, Dict, Any
+from typing import Optional, List, Dict, Any, Callable
 
-from src.config import PipelineConfig
+from src.config import GROQ_VISION_MODEL, PipelineConfig
 from src.stability import wait_for_file_stability, FileStabilityError
 from src.dispatcher import AIAPIDispatcher
 from src.organizer import classify_pdf_by_rules, resolve_filename_collision, extract_date_from_text
 from src.client_manager import format_client_name, extract_client_name_from_pdf, INVALID_CLIENT_PHRASES
-from src.instructions_manager import get_instructions_manager
+from src.instructions_manager import InstructionsManager, get_instructions_manager
 
 logger = logging.getLogger(__name__)
-
-# Default prompt initialized dynamically from InstructionsManager
-CLASSIFICATION_SYSTEM_PROMPT = get_instructions_manager().get_system_prompt()
-
 
 def pdf_page_to_base64_image(file_path: str, page_num: int = 0, dpi: int = 300) -> Optional[str]:
     try:
@@ -176,6 +172,8 @@ def sanitize_filename(filename: str) -> str:
     # Fix trailing underscore between Title and numerical date (e.g. Title_09_22_2017.pdf -> Title 09_22_2017.pdf)
     cleaned = re.sub(r'(?<!\d)_\s*(\d{2}_\d{2}_\d{4}\.pdf)$', r' \1', cleaned, flags=re.IGNORECASE)
     cleaned = re.sub(r'(?<!\d)_\s*(\d{2}_\d{4}\.pdf)$', r' \1', cleaned, flags=re.IGNORECASE)
+    # Same fix when the title ends in a money amount (e.g. "...Php 23,456.78_05_08_2024.pdf" from a Re: letter)
+    cleaned = re.sub(r'(\d\.\d{2})_\s*(\d{2}_\d{2}_\d{4}\.pdf)$', r'\1 \2', cleaned, flags=re.IGNORECASE)
 
     # Check for Liquidation of Deposit FIRST before SOA/OPE check
     if re.search(r'\b(?:Liquidation|Accounting)\s+of\s+Deposit\b', cleaned, re.IGNORECASE):
@@ -229,7 +227,9 @@ def worker_loop(
     output_dir: Optional[str] = None,
     processed_records: Optional[List[Dict[str, Any]]] = None,
     client_mgr: Optional[Any] = None,
-    event_callback: Optional[Any] = None
+    event_callback: Optional[Any] = None,
+    get_processing_settings: Optional[Callable[[], tuple[PipelineConfig, AIAPIDispatcher]]] = None,
+    instructions_mgr: Optional[InstructionsManager] = None,
 ) -> None:
     """
     Asynchronous worker thread that dequeues file targets from the reactive watchdog queue,
@@ -237,6 +237,7 @@ def worker_loop(
     and directly routes them to the appropriate client folder with sticky client context.
     """
     thread_name = threading.current_thread().name
+    inst_mgr = instructions_mgr or get_instructions_manager()
     logger.info(f"Worker thread '{thread_name}' active and waiting for file events.")
 
     while not stop_event.is_set():
@@ -285,25 +286,27 @@ def worker_loop(
                 except Exception:
                     pass
 
+            active_config, dispatcher = get_processing_settings() if get_processing_settings else (config, api_dispatcher)
+
             # Step 2: Read payload & Extract Metadata (Native Mode or AI Provider)
             ai_target_name = None
             extracted_client_name = None
             extracted_doc_date = None
             pdf_p1_text = ""
             pdf_full_text = ""
+            is_pdf = file_path.lower().endswith('.pdf')
 
-            if file_path.lower().endswith('.pdf'):
+            if is_pdf:
                 try:
                     from src.ocr_engine import extract_pdf_pages_text
                     pdf_p1_text, pdf_full_text = extract_pdf_pages_text(file_path)
                 except Exception as e:
                     logger.debug(f"Error reading PDF text: {e}")
 
-            if getattr(config, 'provider', 'native') == "native":
+            if active_config.provider == "native":
                 logger.info(f"[{thread_name}] Processing in Native Mode (100% Offline / Local PP-OCR). Note: Native OCR may have inaccuracies on degraded scans; an AI API is recommended for highest precision.")
-                if file_path.lower().endswith('.pdf'):
+                if is_pdf:
                     known = client_mgr.get_client_directories() if client_mgr else None
-                    inst_mgr = get_instructions_manager()
                     custom_native_match = inst_mgr.match_custom_rule_native(pdf_p1_text, pdf_full_text, os.path.basename(file_path))
                     if custom_native_match:
                         ai_target_name = custom_native_match
@@ -351,18 +354,20 @@ def worker_loop(
                 # Technical User Mode: Local LLM (Ollama / LM Studio) or Cloud API
                 try:
                     response = None
-                    active_system_prompt = get_instructions_manager().get_system_prompt()
-                    if file_path.lower().endswith('.pdf'):
-                        b64_imgs = pdf_to_base64_images(file_path)
+                    active_system_prompt = inst_mgr.get_system_prompt()
+                    if is_pdf:
+                        # Keep the first and last pages and reserve a slot for the notarial crop.
+                        max_pages = 2 if active_config.provider == "groq" and dispatcher.model_name == GROQ_VISION_MODEL else 3
+                        b64_imgs = pdf_to_base64_images(file_path, max_pages=max_pages)
                         if b64_imgs:
-                            logger.info(f"[{thread_name}] Dispatching {len(b64_imgs)} visual document page(s) to AI Model ({config.model_name})...")
+                            logger.info(f"[{thread_name}] Dispatching {len(b64_imgs)} visual document image(s) to AI Model ({dispatcher.model_name})...")
                             
                             p1_excerpt = pdf_p1_text[:1500].strip() if pdf_p1_text else ""
                             prompt_text = "Perform visual AI OCR on this document image (including first and last/signature pages and zoomed notary crop). Read all dates, numbers, headers, Doc. No., and client names visually and return the metadata JSON."
                             if p1_excerpt:
                                 prompt_text = f"Document text excerpt from Page 1:\n---\n{p1_excerpt}\n---\n\n{prompt_text}"
 
-                            response = api_dispatcher.dispatch_vision(
+                            response = dispatcher.dispatch_vision(
                                 image_b64_url=b64_imgs,
                                 system_prompt=active_system_prompt,
                                 text_prompt=prompt_text
@@ -371,12 +376,12 @@ def worker_loop(
                     if not response:
                         # Text prompt fallback (for text-only local models or non-PDF files)
                         content = pdf_full_text if pdf_full_text else ""
-                        if not content and os.path.exists(file_path):
+                        if not is_pdf:
                             with open(file_path, 'r', encoding='utf-8', errors='replace') as f:
-                                content = f.read()
+                                content = f.read(active_config.max_payload_length)
                         if content.strip():
-                            response = api_dispatcher.dispatch_prompt(
-                                prompt_text=content[:config.max_payload_length],
+                            response = dispatcher.dispatch_prompt(
+                                prompt_text=content[:active_config.max_payload_length],
                                 system_prompt=active_system_prompt
                             )
 
@@ -404,8 +409,10 @@ def worker_loop(
 
             if ai_target_name and not ai_target_name.lower().startswith("unrecognized"):
                 target_name = ai_target_name
-            elif file_name.lower().endswith('.pdf'):
-                rule_name = classify_pdf_by_rules(file_path, text_p1=pdf_p1_text, text_full=pdf_full_text)
+            elif is_pdf:
+                rule_name = inst_mgr.match_custom_rule_native(pdf_p1_text, pdf_full_text, file_name)
+                if not rule_name:
+                    rule_name = classify_pdf_by_rules(file_path, text_p1=pdf_p1_text, text_full=pdf_full_text)
                 if rule_name and not rule_name.lower().startswith("unrecognized"):
                     target_name = rule_name
                 else:
@@ -413,22 +420,30 @@ def worker_loop(
             else:
                 target_name = file_name
 
+            # Check if target filename follows SEC naming format: <DocCode>_<CompanyName>_<Year>.pdf
+            sec_target_match = re.match(r'^[A-Za-z0-9_-]+_([^_]+)_(?:19\d{2}|20\d{2})\.pdf$', target_name, re.IGNORECASE)
+            if sec_target_match:
+                sec_cname = sec_target_match.group(1).strip()
+                if sec_cname and sec_cname.lower() not in ("the corporation", "corporation", "the company", "company", "general clients", "temporary"):
+                    extracted_client_name = sec_cname
+                    logger.info(f"[{thread_name}] Auto-identified client folder matching company name: '{extracted_client_name}'")
+
             # Authoritative client extraction & validation from PDF ground-truth text layer
-            if file_path.lower().endswith('.pdf'):
+            if is_pdf:
                 known = client_mgr.get_client_directories() if client_mgr else None
                 rule_client = extract_client_name_from_pdf(
                     file_path, text_p1=pdf_p1_text, text_full=pdf_full_text, known_clients=known
                 )
-                if rule_client and rule_client.lower() != "general clients" and not any(k in rule_client.lower() for k in INVALID_CLIENT_PHRASES):
+                if rule_client and rule_client.lower() != "general clients" and not any(k in rule_client.lower() for k in INVALID_CLIENT_PHRASES) and rule_client.lower() not in ("the corporation", "corporation", "the company", "company", "stock corporation"):
                     is_bank = any(b in (extracted_client_name or '').lower() for b in ['bank', 'unibank', 'bdo unibank', 'bdo leasing'])
                     
                     pdf_txt = (pdf_full_text or '').lower()
                     ai_client_str = (extracted_client_name or '').lower()
                     ai_words = [w for w in re.sub(r'[^a-z0-9\s]', ' ', ai_client_str).split() if len(w) > 3]
                     ai_not_in_doc = bool(extracted_client_name and ai_words and not any(w in pdf_txt for w in ai_words))
-                    ai_is_invalid_phrase = any(k in ai_client_str for k in INVALID_CLIENT_PHRASES)
+                    ai_is_invalid_phrase = any(k in ai_client_str for k in INVALID_CLIENT_PHRASES) or ai_client_str in ("the corporation", "corporation", "the company", "company", "stock corporation")
 
-                    if not extracted_client_name or is_bank or ai_not_in_doc or ai_is_invalid_phrase or (rule_client.lower() in pdf_txt and ai_client_str != rule_client.lower()):
+                    if not extracted_client_name or is_bank or ai_not_in_doc or ai_is_invalid_phrase or (not sec_target_match and rule_client.lower() in pdf_txt and ai_client_str != rule_client.lower()):
                         logger.info(f"[{thread_name}] Setting client to verified issuing entity from PDF text: '{rule_client}' (AI suggested: '{extracted_client_name}')")
                         extracted_client_name = rule_client
 

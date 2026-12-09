@@ -77,7 +77,10 @@ def main():
         return
 
     if args.provider:
-        config.apply_provider_preset(args.provider)
+        if args.provider != config.provider:
+            config.apply_provider_preset(args.provider)
+        config.base_url = os.environ.get("AI_BASE_URL") or config.base_url
+        config.model_name = os.environ.get("AI_MODEL") or config.model_name
     if args.watch_dir:
         config.watch_directories.append(os.path.abspath(args.watch_dir))
     if args.workers:
@@ -123,15 +126,7 @@ def main():
                 logger.info(f"[Batch Wrap-Up] Client: '{res['client_name']}' | Date Range: '{res['date_range']}' | Folder: '{res['client_dir']}' | Files: {len(res['moved_files'])}")
 
     logger.info("Initializing AI API Dispatcher...")
-    dispatcher = AIAPIDispatcher(
-        api_key=config.api_key,
-        base_url=config.base_url,
-        model_name=config.model_name,
-        max_retries=config.max_retries,
-        backoff_factor=config.backoff_factor,
-        max_backoff_delay=config.max_backoff_delay,
-        mock_mode=args.mock or (config.api_key == "your-api-key-here")
-    )
+    dispatcher = AIAPIDispatcher.from_config(config, mock_mode=args.mock)
 
     logger.info("Initializing Watchdog Event Handler & Dynamic Watch Manager...")
     handler = AsyncIngestionHandler(

@@ -7,35 +7,65 @@ from typing import Tuple, Dict, Any, List, Optional
 
 logger = logging.getLogger(__name__)
 
-PROVIDER_PRESETS: Dict[str, Dict[str, str]] = {
+OPENROUTER_MODEL = "google/gemini-3.5-flash-lite"
+GROQ_VISION_MODEL = "qwen/qwen3.8-27b"
+
+PROVIDER_PRESETS: Dict[str, Dict[str, Any]] = {
     "native": {
         "base_url": "",
-        "default_model": "Built-in Rules + Local PP-OCR"
+        "default_model": "Built-in Rules + Local PP-OCR",
+        "description": "Uses local OCR and built-in rules. Try a vision model for faint stamps, handwriting, or difficult layouts.",
     },
     "ollama": {
         "base_url": "http://localhost:11434/v1",
-        "default_model": "llama3.2"
+        "default_model": "gemma4:e4b",
+        "description": "Start Ollama and install your chosen vision model with ollama pull <model ID>.",
+        "models": [
+            ("gemma4:e4b", "Gemma 4 E4B", "Local vision for everyday scans"),
+            ("gemma4:e2b", "Gemma 4 E2B", "Smaller download for lower-memory PCs"),
+        ],
     },
     "lmstudio": {
         "base_url": "http://localhost:1234/v1",
-        "default_model": "local-model"
+        "default_model": "",
+        "description": "Start the LM Studio server, load a vision model, and paste its model ID.",
     },
     "openrouter": {
         "base_url": "https://openrouter.ai/api/v1",
-        "default_model": "qwen/qwen3-vl-32b-instruct"
+        "default_model": OPENROUTER_MODEL,
+        "description": "Choose a vision model for scanned PDFs. The selected model receives page images and extracted text.",
+        "models": [
+            (OPENROUTER_MODEL, "Gemini 3.5 Flash Lite", "Start here for routine scans"),
+            ("google/gemini-3.8-flash", "Gemini 3.8 Flash", "Try on dense layouts or difficult scans"),
+            ("qwen/qwen3.8-27b", "Qwen3.8 27B", "Open-weight vision option"),
+        ],
     },
     "deepseek": {
-        "base_url": "https://api.deepseek.com/v1",
-        "default_model": "deepseek-chat"
+        "base_url": "https://api.deepseek.com",
+        "default_model": "deepseek-flash",
+        "description": "Use DeepSeek’s direct API with a model that accepts image input.",
+        "models": [("deepseek-flash", "DeepSeek V4.1 Flash", "Direct API with image input")],
     },
     "openai": {
         "base_url": "https://api.openai.com/v1",
-        "default_model": "gpt-4o-mini"
+        "default_model": "gpt-6-luna",
+        "description": "Use Luna for routine extraction or try Terra on layouts that need more visual reasoning.",
+        "models": [
+            ("gpt-6-luna", "GPT-6 Luna", "Routine extraction at volume"),
+            ("gpt-6.1-terra", "GPT-6.1 Terra", "Visual reasoning for harder layouts"),
+        ],
     },
     "groq": {
         "base_url": "https://api.groq.com/openai/v1",
-        "default_model": "llama-3.1-8b-instant"
-    }
+        "default_model": GROQ_VISION_MODEL,
+        "description": "Groq’s Qwen vision model accepts up to three images per request.",
+        "models": [(GROQ_VISION_MODEL, "Qwen3.8 27B", "Image input through Groq")],
+    },
+    "custom": {
+        "base_url": "",
+        "default_model": "",
+        "description": "Enter your server’s API base URL and a model ID. Scans work best with image input support.",
+    },
 }
 
 @dataclass
@@ -78,10 +108,8 @@ class PipelineConfig:
         if provider_name in PROVIDER_PRESETS:
             preset = PROVIDER_PRESETS[provider_name]
             self.provider = provider_name
-            if not os.environ.get("AI_BASE_URL"):
-                self.base_url = preset["base_url"]
-            if not os.environ.get("AI_MODEL"):
-                self.model_name = preset["default_model"]
+            self.base_url = preset["base_url"]
+            self.model_name = preset["default_model"]
 
     @classmethod
     def load(cls, settings_file: str = "settings.json") -> "PipelineConfig":
@@ -137,8 +165,13 @@ class PipelineConfig:
             config.clients_directory = os.environ.get("CLIENTS_DIR")
         if os.environ.get("AI_API_KEY"):
             config.api_key = os.environ.get("AI_API_KEY")
-        if os.environ.get("AI_PROVIDER"):
-            config.apply_provider_preset(os.environ.get("AI_PROVIDER"))
+        provider_override = os.environ.get("AI_PROVIDER", "").lower()
+        if provider_override and provider_override != config.provider:
+            config.apply_provider_preset(provider_override)
+        if os.environ.get("AI_BASE_URL"):
+            config.base_url = os.environ["AI_BASE_URL"]
+        if os.environ.get("AI_MODEL"):
+            config.model_name = os.environ["AI_MODEL"]
         if os.environ.get("ENABLE_WRAPUP"):
             config.enable_wrapup = os.environ.get("ENABLE_WRAPUP").lower() in ("true", "1", "yes")
         if os.environ.get("ENABLE_ACTIVE_CLIENT"):

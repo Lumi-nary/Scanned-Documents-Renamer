@@ -258,6 +258,84 @@ class TestOrganizer(unittest.TestCase):
             if os.path.exists(temp_pdf):
                 os.remove(temp_pdf)
 
+    def test_classify_pdf_by_rules_sec_gis_receipt(self):
+        import fitz
+        temp_pdf = os.path.join(tempfile.gettempdir(), "test_sec_gis_receipt.pdf")
+        doc = fitz.open()
+        page1 = doc.new_page()
+        page1.insert_text((50, 50), """SECURITIES AND EXCHANGE COMMISSION
+The following document has been received:
+Receiving: SAMPLE RECEIVING DESK
+Receipt Date and Time: October 9, 2025 02:30:00 PM
+
+Company Information
+SEC Registration No.: CS000000001
+Company Name: 1SAMPLE INC.
+Industry Classification: G47722
+Company Type: Stock Corporation
+
+Document Information
+Document ID: OST00000000000000001
+Document Type: GENERAL_INFORMATION_SHEET
+Document Code: GIS
+Period Covered: June 6, 2025
+Submission Type: Amendment
+Remarks: None""")
+        doc.save(temp_pdf)
+        doc.close()
+
+        try:
+            result_filename = classify_pdf_by_rules(temp_pdf)
+            self.assertEqual(result_filename, "GIS_1Sample Inc_2025.pdf")
+        finally:
+            if os.path.exists(temp_pdf):
+                os.remove(temp_pdf)
+
+    def test_classify_pdf_by_rules_sec_fes_receipt(self):
+        import fitz
+        temp_pdf = os.path.join(tempfile.gettempdir(), "test_sec_fes_receipt.pdf")
+        doc = fitz.open()
+        page1 = doc.new_page()
+        page1.insert_text((50, 50), """SECURITIES AND EXCHANGE COMMISSION
+The following document has been received:
+Company Name: 1SAMPLE INC.
+Document Type: FINANCIAL_STATEMENTS
+Document Code: FES
+Period Covered: June 6, 2025""")
+        doc.save(temp_pdf)
+        doc.close()
+
+        try:
+            result_filename = classify_pdf_by_rules(temp_pdf)
+            self.assertEqual(result_filename, "FES_1Sample Inc_2025.pdf")
+        finally:
+            if os.path.exists(temp_pdf):
+                os.remove(temp_pdf)
+
+    def test_classify_pdf_by_rules_sec_gis_without_receipt(self):
+        import fitz
+        temp_pdf = os.path.join(tempfile.gettempdir(), "test_sec_gis_page2.pdf")
+        doc = fitz.open()
+        page1 = doc.new_page()
+        page1.insert_text((50, 50), """AMENDED GENERAL INFORMATION SHEET (GIS)
+FOR THE YEAR 2025
+STOCK CORPORATION
+CORPORATE NAME: 1sample Inc. doing business under the name and style of 1Sample Training Center
+ACTUAL DATE OF ANNUAL MEETING: June 6, 2025""")
+        doc.save(temp_pdf)
+        doc.close()
+
+        try:
+            result_filename = classify_pdf_by_rules(temp_pdf)
+            self.assertEqual(result_filename, "GIS_1Sample Inc_2025.pdf")
+        finally:
+            if os.path.exists(temp_pdf):
+                os.remove(temp_pdf)
+
+    def test_sanitize_filename_sec_filing(self):
+        self.assertEqual(sanitize_filename("GIS_1Sample Inc_2025.pdf"), "GIS_1Sample Inc_2025.pdf")
+        self.assertEqual(sanitize_filename("FES_1Sample Inc_2025.pdf"), "FES_1Sample Inc_2025.pdf")
+
     def test_sanitize_filename_declaration_return_slash(self):
         self.assertEqual(
             sanitize_filename("Monthly Documentary Stamp Tax Declaration/Return 08_2025.pdf"),

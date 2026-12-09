@@ -265,7 +265,103 @@ def classify_pdf_by_rules(file_path: str, text_p1: Optional[str] = None, text_fu
         dt_str = parse_date_from_text(text_full)
         return f"Summary of Services {dt_str}.pdf"
 
-    # Rule 10: Certificates & Registration Documents (Certificate of Incorporation, Certificate of Registration, Authority to Print, Application for Registration, Secretary's Certificate, etc.)
+    # Rule 10: SEC Filings & Reports (GIS, FES, AFS, General Information Sheet)
+    # Target pattern: <Document_Code>_<Company_Name>_<Period_Covered_Year>.pdf
+    # e.g. GIS_1Sample Inc_2025.pdf, FES_1Sample Inc_2025.pdf
+    is_cert_incorp = (
+        'certificate of incorporation' in text_p1.lower()
+        or 'cert. of incorporation' in text_p1.lower()
+        or 'certificate of incorporation' in text_full.lower()
+        or 'cert. of incorporation' in text_full.lower()
+    )
+
+    is_sec_filing = False
+    doc_code = None
+
+    if not is_cert_incorp:
+        doc_code_match = re.search(r'Document\s*Code\s*[:\-#]?\s*([A-Za-z0-9_-]+)', text_p1 if re.search(r'Document\s*Code', text_p1, re.IGNORECASE) else text_full, re.IGNORECASE)
+        if doc_code_match:
+            doc_code = doc_code_match.group(1).upper()
+            is_sec_filing = True
+        elif (
+            'general information sheet' in text_p1.lower()
+            or 'general_information_sheet' in text_p1.lower()
+            or '(gis)' in text_p1.lower()
+            or 'general information sheet' in text_full.lower()
+            or '(gis)' in text_full.lower()
+        ):
+            doc_code = "GIS"
+            is_sec_filing = True
+        elif 'audited financial statements' in text_p1.lower() or '(afs)' in text_p1.lower():
+            doc_code = "AFS"
+            is_sec_filing = True
+        elif 'financial statements' in text_p1.lower() or '(fes)' in text_p1.lower():
+            doc_code = "FES"
+            is_sec_filing = True
+        elif 'securities and exchange commission' in text_p1.lower() and ('the following document has been received' in text_p1.lower() or 'period covered' in text_p1.lower()):
+            type_match = re.search(r'Document\s*Type\s*[:\-#]?\s*([A-Za-z0-9_-]+)', text_p1 or text_full, re.IGNORECASE)
+            if type_match:
+                t_str = type_match.group(1).upper()
+                if 'GENERAL_INFORMATION' in t_str or 'GIS' in t_str:
+                    doc_code = "GIS"
+                elif 'FINANCIAL' in t_str or 'AFS' in t_str or 'FES' in t_str:
+                    doc_code = "FES"
+                else:
+                    doc_code = t_str
+            else:
+                doc_code = "SEC"
+            is_sec_filing = True
+
+    if is_sec_filing and doc_code:
+        from src.client_manager import format_client_name, extract_client_name_from_pdf
+        company_name = None
+        cname_match = re.search(
+            r'(?:^|\n)\s*(?:Company\s*Name|Corporate\s*Name|Name\s+of\s+(?:the\s+)?Corporation)\s*[:\-#]?\s*([^\n\r]+)',
+            text_p1 if re.search(r'(?:Company|Corporate)\s*Name', text_p1, re.IGNORECASE) else (text_full or ""),
+            re.IGNORECASE
+        )
+        if cname_match:
+            raw_cname = cname_match.group(1).strip()
+            clean_cname = re.split(r'\b(?:doing\s+business\s+under|d/?b/?a|operating\s+under|the\s+name\s+and\s+style\s+of)\b', raw_cname, flags=re.IGNORECASE)[0].strip()
+            clean_cname = re.sub(r'[\r\n\t]+', ' ', clean_cname).strip()
+            clean_cname = re.sub(r'\b(?:Doc|Page|Book|Series)\b.*$', '', clean_cname, flags=re.IGNORECASE).strip()
+            formatted = format_client_name(clean_cname)
+            if formatted and formatted.lower() != "general clients":
+                company_name = formatted.rstrip('.')
+
+        if not company_name:
+            rule_client = extract_client_name_from_pdf(file_path, text_p1=text_p1, text_full=text_full)
+            if rule_client and rule_client.lower() != "general clients":
+                company_name = rule_client.rstrip('.')
+
+        # Extract Period Covered Year
+        period_year = None
+        pc_match = re.search(r'Period\s*Covered\s*[:\-#]?\s*(?:[A-Za-z]+\s+\d{1,2},?\s+)?(\d{4})', text_p1 or text_full, re.IGNORECASE)
+        if pc_match:
+            period_year = pc_match.group(1)
+        else:
+            yr_match = re.search(r'FOR\s+THE\s+YEAR\s*(?:ENDED\s+[A-Za-z]+\s+\d{1,2},?\s+)?[:\-#]?\s*(\d{4})', text_p1 or text_full, re.IGNORECASE)
+            if yr_match:
+                period_year = yr_match.group(1)
+            else:
+                rcpt_match = re.search(r'(?:Receipt\s*Date|Meeting\s*Date|Series\s*of)\s*[:\-#]?\s*(?:.*?\b)(\d{4})\b', text_p1 or text_full, re.IGNORECASE)
+                if rcpt_match:
+                    period_year = rcpt_match.group(1)
+                else:
+                    y_search = re.search(r'\b(20\d{2})\b', text_p1)
+                    if y_search:
+                        period_year = y_search.group(1)
+
+        if company_name and period_year:
+            return f"{doc_code}_{company_name}_{period_year}.pdf"
+        elif company_name:
+            return f"{doc_code}_{company_name}.pdf"
+        elif period_year:
+            return f"{doc_code}_{period_year}.pdf"
+        else:
+            return f"{doc_code}.pdf"
+
+    # Rule 11: Certificates & Registration Documents (Certificate of Incorporation, Certificate of Registration, Authority to Print, Application for Registration, Secretary's Certificate, etc.)
     # CRITICAL: ONLY check Page 1 (text_p1). NEVER fall back to dates from inner pages (receipts, notary, letters, etc.).
     cert_checks = [
         ("Certificate of Incorporation", ["certificate of incorporation", "cert. of incorporation"]),

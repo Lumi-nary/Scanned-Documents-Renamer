@@ -2,6 +2,7 @@ import os
 import json
 import tempfile
 import unittest
+from unittest.mock import patch
 from src.instructions_manager import InstructionsManager, PRESET_FILE_TYPES
 
 class TestInstructionsManager(unittest.TestCase):
@@ -21,7 +22,18 @@ class TestInstructionsManager(unittest.TestCase):
         self.assertIn("CATEGORIZATION RULES:", prompt)
         self.assertIn("Statement of Account", prompt)
         self.assertIn("Corporate Officer & Secretary Pattern", prompt)
+        self.assertIn("SEC Filings & Reports", prompt)
+        self.assertIn("GIS_1Sample Inc_2025.pdf", prompt)
         self.assertIn("EXAMPLE RESPONSES:", prompt)
+
+    def test_re_letters_rule_outranks_statement_of_account(self):
+        by_id = {t["id"]: t for t in self.mgr.file_types}
+        self.assertIn("re_letters", by_id)
+        self.assertLess(by_id["re_letters"]["priority"], by_id["statement_of_account"]["priority"])
+        self.assertGreater(by_id["re_letters"]["priority"], by_id["liquidation_of_deposit"]["priority"])
+        prompt = self.mgr.get_system_prompt()
+        self.assertIn("Your Outstanding Account in the Amount of Php 12,345.67 02_06_2024.pdf", prompt)
+        self.assertLess(prompt.index("Letters Titled by 'Re:' Line"), prompt.index("Statement of Account / SOA"))
 
     def test_add_and_update_custom_rule(self):
         custom_rule = {
@@ -92,6 +104,41 @@ class TestInstructionsManager(unittest.TestCase):
         self.mgr.reset_to_defaults()
         self.assertEqual(len(self.mgr.file_types), len(PRESET_FILE_TYPES))
         self.assertTrue(any(r["id"] == "statement_of_account" for r in self.mgr.file_types))
+
+    def test_empty_rules_persist_and_preview_does_not_save(self):
+        saved_prompt = self.mgr.get_system_prompt()
+        draft = {"file_types": [], "global_instructions": {"system_role": "Draft role"}}
+        preview = self.mgr.get_system_prompt(draft)
+
+        self.assertIn("Draft role", preview)
+        self.assertNotIn("Statement of Account / SOA:", preview)
+        self.assertEqual(self.mgr.get_system_prompt(), saved_prompt)
+        self.assertEqual(InstructionsManager(self.instructions_file).get_system_prompt(), saved_prompt)
+
+        self.mgr.update_instructions(draft)
+        self.assertEqual(InstructionsManager(self.instructions_file).file_types, [])
+
+    def test_failed_save_preserves_live_and_on_disk_rules(self):
+        before = self.mgr.get_system_prompt()
+        with patch("src.instructions_manager.os.replace", side_effect=PermissionError("locked file")):
+            with self.assertRaises(PermissionError):
+                self.mgr.update_instructions({"file_types": []})
+        self.assertEqual(self.mgr.get_system_prompt(), before)
+        self.assertEqual(InstructionsManager(self.instructions_file).get_system_prompt(), before)
+        self.assertEqual(os.listdir(self.temp_dir.name), ["test_instructions.json"])
+
+    def test_native_rule_fills_date_and_skips_unresolved_fields(self):
+        self.mgr.update_instructions({"file_types": [
+            {"name": "Lease", "match_keywords": ["Lease Agreement"],
+             "naming_format": "Lease <Lease_No>.pdf"},
+            {"name": "Dated lease", "match_keywords": ["Lease Agreement"],
+             "naming_format": "Lease Agreement MM_DD_YYYY.pdf"},
+        ]})
+        self.assertEqual(
+            self.mgr.match_custom_rule_native("Lease Agreement dated July 3, 2026", "", "scan.pdf"),
+            "Lease Agreement 07_03_2026.pdf",
+        )
+        self.assertIsNone(self.mgr.match_custom_rule_native("Lease Agreement", "", "scan.pdf"))
 
 if __name__ == "__main__":
     unittest.main()

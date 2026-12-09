@@ -26,79 +26,16 @@
       },
       file_types: []
     },
-    promptPreview: '',
     instructionsFilter: 'all',
     instructionsSearch: '',
-    isDirtyInstructions: false
+    isDirtyInstructions: false,
+    instructionsRevision: 0,
+    savingInstructions: false
   };
 
-  // Provider presets mapping
-  const PROVIDER_PRESETS = {
-    native: {
-      model: 'Built-in Rules + Local PP-OCR',
-      type: 'native',
-      title: '100% Offline & Zero Setup (Accuracy May Vary)',
-      desc: 'Runs completely offline on your PC using built-in deterministic rules and local PP-OCR. Zero API key needed. Note: Local OCR can be inaccurate on degraded scans or handwriting; an AI API is recommended for highest precision.',
-      keyPlaceholder: 'Not required for Native mode',
-      keyHint: 'Native processing runs 100% locally. No API key needed.'
-    },
-    ollama: {
-      model: 'llama3.2',
-      type: 'local',
-      title: 'Local LLM (Ollama)',
-      desc: 'Connects to your local Ollama server at http://localhost:11434/v1. Runs 1B–4B LLMs locally on your hardware. No cloud API key required.',
-      keyPlaceholder: 'Optional for Ollama (default: ollama)',
-      keyHint: 'Ollama runs locally on port 11434. Standard API key is optional.'
-    },
-    lmstudio: {
-      model: 'local-model',
-      type: 'local',
-      title: 'Local LLM (LM Studio)',
-      desc: 'Connects to your local LM Studio server at http://localhost:1234/v1. Runs local open-source models completely private on your PC.',
-      keyPlaceholder: 'Optional for LM Studio',
-      keyHint: 'LM Studio runs locally on port 1234.'
-    },
-    openrouter: {
-      model: 'qwen/qwen3-vl-32b-instruct',
-      type: 'cloud',
-      title: 'OpenRouter (Recommended — 2026 Multimodal Vision & OCR)',
-      desc: 'Connect to top multimodal models: Qwen 3 VL 32B (SOTA document OCR at $0.10/M tokens), DeepSeek Flash Vision, GPT Luna, GPT-5 Nano, or Gemini 3.x Flash.',
-      keyPlaceholder: 'sk-or-v1-... (Paste your OpenRouter API key)',
-      keyHint: 'Get your key at <a href="https://openrouter.ai/keys" target="_blank" style="color: var(--accent-indigo); text-decoration: underline;">openrouter.ai/keys</a>. Stored safely in local settings.json.'
-    },
-    openai: {
-      model: 'gpt-4o-mini',
-      type: 'cloud',
-      title: 'OpenAI Direct (Cloud API)',
-      desc: 'Dispatches document text directly to OpenAI official endpoints (GPT-4o, GPT-4o-mini).',
-      keyPlaceholder: 'sk-proj-... (Paste your OpenAI key)',
-      keyHint: 'Requires standard paid OpenAI platform account.'
-    },
-    deepseek: {
-      model: 'deepseek-chat',
-      type: 'cloud',
-      title: 'DeepSeek Direct (Cloud API)',
-      desc: 'Ultra cost-effective DeepSeek-V3 direct API endpoint for rapid intelligent document classification.',
-      keyPlaceholder: 'sk-... (Paste your DeepSeek key)',
-      keyHint: 'Obtain from platform.deepseek.com.'
-    },
-    groq: {
-      model: 'llama-3.1-8b-instant',
-      type: 'cloud',
-      title: 'Groq Cloud (Ultra-Fast LPU)',
-      desc: 'Sub-second inference using Groq specialized LPUs.',
-      keyPlaceholder: 'gsk_... (Paste your Groq key)',
-      keyHint: 'Obtain from console.groq.com.'
-    },
-    custom: {
-      model: 'default',
-      type: 'cloud',
-      title: 'Custom OpenAI-Compatible Endpoint',
-      desc: 'Connect to any standard OpenAI-compatible API endpoint.',
-      keyPlaceholder: 'Enter API key if required',
-      keyHint: 'Stored safely in local settings.json.'
-    }
-  };
+  let providerPresets = {};
+  let displayedProvider = 'native';
+  const providerDrafts = new Map();
 
   // DOM Elements
   const els = {
@@ -150,14 +87,12 @@
     btnBrowseClientsFolder: document.getElementById('btn-browse-clients-folder'),
     settingProvider: document.getElementById('setting-provider'),
     settingModel: document.getElementById('setting-model'),
-    hintModel: document.getElementById('hint-model'),
     modelQuickPresets: document.getElementById('model-quick-presets'),
-    chipsOpenrouter: document.getElementById('chips-openrouter'),
-    chipsOllama: document.getElementById('chips-ollama'),
-    providerBadgeCard: document.getElementById('provider-badge-card'),
-    providerBadgeTitle: document.getElementById('provider-badge-title'),
-    providerBadgeDesc: document.getElementById('provider-badge-desc'),
-    nativeCautionBanner: document.getElementById('native-caution-banner'),
+    groupModel: document.getElementById('group-model'),
+    groupBaseUrl: document.getElementById('group-base-url'),
+    settingBaseUrl: document.getElementById('setting-base-url'),
+    providerDescription: document.getElementById('provider-description'),
+    groupApiKey: document.getElementById('group-api-key'),
     btnSwitchToAi: document.getElementById('btn-switch-to-ai'),
     settingApiKey: document.getElementById('setting-api-key'),
     hintApiKey: document.getElementById('hint-api-key'),
@@ -184,7 +119,9 @@
     btnPreviewPrompt: document.getElementById('btn-preview-prompt'),
     btnResetInstructions: document.getElementById('btn-reset-instructions'),
     btnSaveInstructions: document.getElementById('btn-save-instructions'),
-    txtSaveInstructions: document.getElementById('txt-save-instructions'),
+    instructionsSaveStatus: document.getElementById('instructions-save-status'),
+    btnRuleWritingPrompt: document.getElementById('btn-rule-writing-prompt'),
+    ruleWritingPrompt: document.getElementById('rule-writing-prompt'),
     instructionsSearch: document.getElementById('instructions-search'),
     instructionsCardsList: document.getElementById('instructions-cards-list'),
     instructionsEmptyState: document.getElementById('instructions-empty-state'),
@@ -201,8 +138,7 @@
     modalRuleSubtitle: document.getElementById('modal-rule-subtitle'),
     btnCloseRuleModal: document.getElementById('btn-close-rule-modal'),
     btnCancelRuleModal: document.getElementById('btn-cancel-rule-modal'),
-    btnSaveRuleModal: document.getElementById('btn-save-rule-modal'),
-    editRuleId: document.getElementById('edit-rule-id'),
+    formEditRule: document.getElementById('form-edit-rule'),
     editRuleName: document.getElementById('edit-rule-name'),
     editRulePriority: document.getElementById('edit-rule-priority'),
     editRuleKeywords: document.getElementById('edit-rule-keywords'),
@@ -216,6 +152,8 @@
     btnDismissPromptModal: document.getElementById('btn-dismiss-prompt-modal'),
     btnCopyPrompt: document.getElementById('btn-copy-prompt'),
     txtCopyPrompt: document.getElementById('txt-copy-prompt'),
+    promptModalTitle: document.getElementById('prompt-modal-title'),
+    promptModalSubtitle: document.getElementById('prompt-modal-subtitle'),
     promptPreviewText: document.getElementById('prompt-preview-text')
   };
 
@@ -223,8 +161,8 @@
   function showToast(message, type = 'info') {
     const toast = document.createElement('div');
     toast.className = `toast ${type}`;
-    toast.innerHTML = `<span>${message}</span>`;
-    els.toastContainer.appendChild(toast);
+    toast.textContent = message;
+    els.toastContainer.replaceChildren(toast);
     setTimeout(() => {
       toast.style.opacity = '0';
       toast.style.transform = 'translateY(-10px)';
@@ -1165,110 +1103,77 @@
     }
   });
 
-  // Helper: Synchronize active chip highlighting with current model input
-  function syncActiveChip() {
-    const currentModel = els.settingModel ? els.settingModel.value.trim() : '';
-    document.querySelectorAll('.model-chip').forEach(chip => {
-      const chipModel = chip.getAttribute('data-model');
-      if (chipModel === currentModel) {
-        chip.classList.add('active');
-      } else {
-        chip.classList.remove('active');
-      }
-    });
-  }
-
-  // Helper: Update provider badge & input hints
-  function updateProviderUI(selected) {
-    const preset = PROVIDER_PRESETS[selected] || PROVIDER_PRESETS.native;
-    if (els.providerBadgeCard) {
-      els.providerBadgeCard.className = `provider-badge-card ${preset.type}`;
-      els.providerBadgeTitle.textContent = preset.title;
-      els.providerBadgeDesc.textContent = preset.desc;
-    }
-    if (els.hintModel) {
-      els.hintModel.textContent = preset.type === 'native'
-        ? 'Standard built-in deterministic rules and local OCR.'
-        : `Default model for ${preset.title}: ${preset.model}`;
-    }
-    if (els.settingApiKey) {
-      els.settingApiKey.placeholder = preset.keyPlaceholder;
-    }
-    if (els.hintApiKey) {
-      els.hintApiKey.innerHTML = preset.keyHint;
-    }
-    if (els.nativeCautionBanner) {
-      els.nativeCautionBanner.style.display = (selected === 'native') ? 'flex' : 'none';
-    }
-
-    // Toggle model quick chips based on provider
-    if (els.modelQuickPresets) {
-      if (selected === 'openrouter') {
-        els.modelQuickPresets.style.display = 'flex';
-        if (els.chipsOpenrouter) els.chipsOpenrouter.style.display = 'flex';
-        if (els.chipsOllama) els.chipsOllama.style.display = 'none';
-      } else if (selected === 'ollama') {
-        els.modelQuickPresets.style.display = 'flex';
-        if (els.chipsOpenrouter) els.chipsOpenrouter.style.display = 'none';
-        if (els.chipsOllama) els.chipsOllama.style.display = 'flex';
-      } else {
-        els.modelQuickPresets.style.display = 'none';
-      }
-      syncActiveChip();
+  function syncModelSelection() {
+    const currentModel = els.settingModel.value.trim();
+    for (const button of els.modelQuickPresets.querySelectorAll('button[data-model]')) {
+      button.setAttribute('aria-pressed', String(button.dataset.model === currentModel));
     }
   }
 
-  // Wire up quick model selection chips
-  document.querySelectorAll('.model-chip').forEach(chip => {
-    chip.addEventListener('click', (e) => {
-      e.preventDefault();
-      const targetModel = chip.getAttribute('data-model');
-      const hint = chip.getAttribute('data-hint');
-      if (targetModel && els.settingModel) {
-        els.settingModel.value = targetModel;
-        syncActiveChip();
-        if (els.hintModel && hint) {
-          els.hintModel.textContent = hint;
-        }
-        showToast(`Model set: ${targetModel}`, 'info');
-        checkSettingsDirty();
-      }
+  function updateProviderUI(provider) {
+    displayedProvider = provider;
+    const preset = providerPresets[provider];
+    const useModel = provider !== 'native' && provider !== 'mock';
+    const keyOptional = ['ollama', 'lmstudio', 'custom'].includes(provider);
+    els.groupModel.hidden = !useModel;
+    els.groupBaseUrl.hidden = provider !== 'custom';
+    els.groupApiKey.hidden = !useModel;
+    els.btnSwitchToAi.hidden = provider !== 'native' || !providerPresets.openrouter;
+    els.providerDescription.textContent = preset?.description || 'Uses local OCR and built-in rules.';
+    els.settingApiKey.placeholder = keyOptional ? 'Optional' : 'Enter your provider API key';
+    els.hintApiKey.textContent = keyOptional
+      ? 'Add a key if your server requires one.'
+      : 'Cloud processing requires a key. With no key, scans use local rules.';
+
+    const models = preset?.models || [];
+    els.modelQuickPresets.hidden = models.length === 0;
+    els.modelQuickPresets.replaceChildren();
+    for (const [id, name, description] of models) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'model-option';
+      button.dataset.model = id;
+
+      const title = document.createElement('strong');
+      title.textContent = name;
+      const detail = document.createElement('span');
+      detail.textContent = description;
+      button.append(title, detail);
+      els.modelQuickPresets.append(button);
+    }
+    syncModelSelection();
+  }
+
+  function changeProvider(provider) {
+    providerDrafts.set(displayedProvider, {
+      model: els.settingModel.value,
+      baseUrl: els.settingBaseUrl.value,
+      key: els.settingApiKey.value
     });
+    const draft = providerDrafts.get(provider);
+    els.settingProvider.value = provider;
+    els.settingModel.value = draft?.model ?? providerPresets[provider]?.default_model ?? '';
+    els.settingBaseUrl.value = draft?.baseUrl ?? providerPresets[provider]?.base_url ?? '';
+    els.settingApiKey.value = draft?.key ?? '';
+    els.settingApiKey.type = 'password';
+    els.btnToggleKeyVisibility.textContent = 'Show';
+    updateProviderUI(provider);
+    checkSettingsDirty();
+  }
+
+  els.modelQuickPresets.addEventListener('click', event => {
+    const button = event.target.closest('button[data-model]');
+    if (!button) return;
+    els.settingModel.value = button.dataset.model;
+    syncModelSelection();
+    checkSettingsDirty();
   });
 
-  if (els.settingModel) {
-    els.settingModel.addEventListener('input', () => {
-      syncActiveChip();
-      checkSettingsDirty();
-    });
-  }
-
-  // Action: Switch to recommended AI from caution banner
-  if (els.btnSwitchToAi) {
-    els.btnSwitchToAi.addEventListener('click', () => {
-      els.settingProvider.value = 'openrouter';
-      const preset = PROVIDER_PRESETS.openrouter;
-      if (preset) {
-        els.settingModel.value = preset.model;
-      }
-      updateProviderUI('openrouter');
-      showToast('Switched to OpenRouter AI (Qwen 3 VL) for ultra-fast document OCR.', 'info');
-      if (els.settingApiKey) {
-        els.settingApiKey.focus();
-      }
-      checkSettingsDirty();
-    });
-  }
-
-  // Action: Provider change handler
-  els.settingProvider.addEventListener('change', () => {
-    const selected = els.settingProvider.value;
-    const preset = PROVIDER_PRESETS[selected];
-    if (preset) {
-      els.settingModel.value = preset.model;
-    }
-    updateProviderUI(selected);
-    checkSettingsDirty();
+  els.settingModel.addEventListener('input', syncModelSelection);
+  els.settingProvider.addEventListener('change', () => changeProvider(els.settingProvider.value));
+  els.btnSwitchToAi.addEventListener('click', () => {
+    changeProvider('openrouter');
+    els.settingApiKey.focus();
   });
 
   // Action: Browse Watched Directory (Native Windows Folder Picker)
@@ -1389,10 +1294,11 @@
 
   function getCurrentSettingsFormValues() {
     return {
-      watch_directories: [els.settingWatchDir ? els.settingWatchDir.value.trim() : ''],
+      watch_directories: els.settingWatchDir.value.split(/[;\r\n]+/).map(path => path.trim()).filter(Boolean),
       clients_directory: els.settingClientsDir ? els.settingClientsDir.value.trim() : '',
       provider: els.settingProvider ? els.settingProvider.value : 'native',
-      model_name: els.settingModel ? els.settingModel.value.trim() : '',
+      model_name: els.settingModel.value.trim(),
+      base_url: els.settingBaseUrl.value.trim(),
       api_key: els.settingApiKey ? els.settingApiKey.value.trim() : '',
       num_workers: els.settingWorkers ? (parseInt(els.settingWorkers.value, 10) || 2) : 2,
       stability_timeout: els.settingStability ? (parseInt(els.settingStability.value, 10) || 30) : 30,
@@ -1411,10 +1317,11 @@
     const orig = state.originalSettings;
 
     const isDirty = (
-      cur.watch_directories[0] !== (orig.watch_directories[0] || '') ||
+      JSON.stringify(cur.watch_directories) !== JSON.stringify(orig.watch_directories) ||
       cur.clients_directory !== (orig.clients_directory || '') ||
       cur.provider !== (orig.provider || '') ||
       cur.model_name !== (orig.model_name || '') ||
+      cur.base_url !== orig.base_url ||
       cur.api_key !== (orig.api_key || '') ||
       cur.num_workers !== (orig.num_workers || 2) ||
       cur.stability_timeout !== (orig.stability_timeout || 30) ||
@@ -1440,10 +1347,12 @@
   function discardSettingsChanges() {
     if (!state.originalSettings) return;
     const orig = state.originalSettings;
-    if (els.settingWatchDir) els.settingWatchDir.value = (orig.watch_directories && orig.watch_directories[0]) || '';
+    providerDrafts.clear();
+    els.settingWatchDir.value = orig.watch_directories.join('; ');
     if (els.settingClientsDir) els.settingClientsDir.value = orig.clients_directory || '';
     if (els.settingProvider) els.settingProvider.value = orig.provider || 'native';
-    if (els.settingModel) els.settingModel.value = orig.model_name || '';
+    els.settingModel.value = orig.model_name;
+    els.settingBaseUrl.value = orig.base_url;
     if (els.settingApiKey) els.settingApiKey.value = orig.api_key || '';
     if (els.settingWorkers) els.settingWorkers.value = orig.num_workers || 2;
     if (els.settingStability) els.settingStability.value = orig.stability_timeout || 30;
@@ -1458,42 +1367,35 @@
 
   // Common Save Settings Execution
   async function saveSettingsAction() {
-    const watchDir = els.settingWatchDir ? els.settingWatchDir.value.trim() : '';
-    if (!watchDir) {
+    if (els.btnSaveSettings.disabled) return;
+    const payload = getCurrentSettingsFormValues();
+    if (!payload.watch_directories.length) {
       showToast('Please specify a scanner output folder.', 'error');
       return;
     }
-
-    const payload = {
-      watch_directories: [watchDir],
-      clients_directory: els.settingClientsDir ? (els.settingClientsDir.value.trim() || null) : null,
-      provider: els.settingProvider ? els.settingProvider.value : 'native',
-      model_name: els.settingModel ? els.settingModel.value.trim() : '',
-      api_key: els.settingApiKey ? els.settingApiKey.value.trim() : '',
-      num_workers: parseInt(els.settingWorkers ? els.settingWorkers.value : 2, 10) || 2,
-      stability_timeout: parseInt(els.settingStability ? els.settingStability.value : 30, 10) || 30,
-      enable_wrapup: Boolean(els.settingWrapup && els.settingWrapup.checked),
-      update_clients_docx: Boolean(els.settingDocx && els.settingDocx.checked),
-      enable_active_client: els.settingEnableActiveClient ? Boolean(els.settingEnableActiveClient.checked) : true
-    };
-
-    if (!window.pywebview || !window.pywebview.api) {
-      snapshotSettings();
-      showToast('Settings saved in preview mode!', 'success');
+    if (payload.provider === 'custom' && !els.settingBaseUrl.reportValidity()) return;
+    if (payload.provider !== 'native' && payload.provider !== 'mock' && !payload.model_name) {
+      showToast('Enter the model ID for the selected provider.', 'error');
+      els.settingModel.focus();
+      return;
+    }
+    if (!window.pywebview?.api) {
+      showToast('Open the desktop app to save settings.', 'info');
       return;
     }
 
+    const actions = [els.btnSaveSettings, els.btnFloatingSaveSettings, els.btnFloatingDiscardSettings];
+    actions.forEach(button => { button.disabled = true; });
     try {
-      showToast('Saving settings...', 'info');
       const res = await window.pywebview.api.save_settings(payload);
-      if (res && res.success) {
-        snapshotSettings();
+      if (res?.success) {
+        state.originalSettings = payload;
+        checkSettingsDirty();
         if (res.client_list) {
           state.clientList = res.client_list;
           state.clientFolders = res.client_list;
           refreshClientDropdownList(els.activeClientSearch ? els.activeClientSearch.value : '');
         }
-        await triggerScanClientFolders(payload.clients_directory);
 
         if (res.enqueued_count && res.enqueued_count > 0) {
           showToast(`Settings saved! Enqueued ${res.enqueued_count} document(s) from new folder.`, 'success');
@@ -1501,11 +1403,12 @@
           showToast('Settings saved successfully!', 'success');
         }
       } else {
-        showToast('Settings saved.', 'info');
-        snapshotSettings();
+        showToast(res?.error || 'Could not save settings.', 'error');
       }
     } catch (err) {
       showToast(`Error saving settings: ${err}`, 'error');
+    } finally {
+      actions.forEach(button => { button.disabled = false; });
     }
   }
 
@@ -1532,16 +1435,16 @@
 
   function setInstructionsDirty(isDirty = true) {
     state.isDirtyInstructions = isDirty;
-    if (els.txtSaveInstructions) {
-      els.txtSaveInstructions.textContent = isDirty ? 'Save Instructions *' : 'Save Instructions';
-    }
-    if (els.btnSaveInstructions) {
-      if (isDirty) {
-        els.btnSaveInstructions.style.boxShadow = '0 0 16px rgba(16, 185, 129, 0.6)';
-      } else {
-        els.btnSaveInstructions.style.boxShadow = '';
-      }
-    }
+    if (isDirty) state.instructionsRevision += 1;
+    updateInstructionActions();
+  }
+
+  function updateInstructionActions() {
+    const isDirty = state.isDirtyInstructions;
+    els.btnSaveInstructions.disabled = !isDirty || state.savingInstructions;
+    els.btnResetInstructions.disabled = state.savingInstructions;
+    els.instructionsSaveStatus.hidden = !isDirty;
+    els.instructionsSaveStatus.textContent = isDirty ? 'Draft changes. Save to apply them to new scans.' : '';
   }
 
   function renderInstructionsUI() {
@@ -1552,7 +1455,7 @@
     const activeCount = fileTypes.filter(r => r.enabled).length;
 
     if (els.badgeTotalRules) {
-      els.badgeTotalRules.textContent = `${activeCount} Active / ${totalCount} Types`;
+      els.badgeTotalRules.textContent = `${activeCount} of ${totalCount} enabled`;
     }
 
     // Populate global rule textareas if not focused
@@ -1615,7 +1518,7 @@
             </div>
             <div class="instruction-card-controls">
               <label class="rule-switch" title="${rule.enabled ? 'Click to disable rule' : 'Click to enable rule'}">
-                <input type="checkbox" class="chk-rule-toggle" data-rule-id="${escapeHtml(rule.id)}" ${rule.enabled ? 'checked' : ''}>
+                <input type="checkbox" class="chk-rule-toggle" aria-label="Enable ${escapeHtml(rule.name)}" data-rule-id="${escapeHtml(rule.id)}" ${rule.enabled ? 'checked' : ''}>
                 <span class="rule-slider"></span>
               </label>
             </div>
@@ -1672,7 +1575,6 @@
       state.editingRuleId = ruleToEdit.id;
       if (els.modalRuleTitle) els.modalRuleTitle.textContent = `Edit Document Type: ${ruleToEdit.name}`;
       if (els.modalRuleSubtitle) els.modalRuleSubtitle.textContent = ruleToEdit.is_preset ? 'Editing preset default document rule' : 'Editing custom document type rule';
-      if (els.editRuleId) els.editRuleId.value = ruleToEdit.id;
       if (els.editRuleName) els.editRuleName.value = ruleToEdit.name || '';
       if (els.editRulePriority) els.editRulePriority.value = ruleToEdit.priority || 1;
       if (els.editRuleKeywords) els.editRuleKeywords.value = (ruleToEdit.match_keywords || []).join(', ');
@@ -1683,26 +1585,15 @@
       state.editingRuleId = null;
       if (els.modalRuleTitle) els.modalRuleTitle.textContent = 'Add New Document Type';
       if (els.modalRuleSubtitle) els.modalRuleSubtitle.textContent = 'Define recognition keywords, target naming pattern, and extraction instructions';
-      if (els.editRuleId) els.editRuleId.value = '';
       if (els.editRuleName) els.editRuleName.value = '';
-      if (els.editRulePriority) els.editRulePriority.value = (state.instructions.file_types ? state.instructions.file_types.length + 1 : 1);
+      if (els.editRulePriority) els.editRulePriority.value = Math.min(99, Math.max(0, ...state.instructions.file_types.map(rule => rule.priority)) + 1);
       if (els.editRuleKeywords) els.editRuleKeywords.value = '';
-      if (els.editRuleFormat) els.editRuleFormat.value = '<Document_Title> MM_DD_YYYY.pdf';
+      if (els.editRuleFormat) els.editRuleFormat.value = '';
       if (els.editRuleInstructions) els.editRuleInstructions.value = '';
       if (els.editRuleEnabled) els.editRuleEnabled.checked = true;
     }
 
-    els.modalEditInstruction.style.display = 'flex';
-    setTimeout(() => {
-      if (els.editRuleName) els.editRuleName.focus();
-    }, 50);
-  }
-
-  function closeRuleModal() {
-    if (els.modalEditInstruction) {
-      els.modalEditInstruction.style.display = 'none';
-      state.editingRuleId = null;
-    }
+    els.modalEditInstruction.showModal();
   }
 
   function saveRuleFromModal() {
@@ -1760,9 +1651,10 @@
     state.instructions.file_types.sort((a, b) => (a.priority || 999) - (b.priority || 999));
 
     setInstructionsDirty(true);
+    els.modalEditInstruction.close();
     renderInstructionsUI();
-    closeRuleModal();
-    showToast(`Document rule "${name}" saved in draft. Click "Save Instructions" to commit changes.`, 'info');
+    els.btnSaveInstructions.focus();
+    showToast(`Applied "${name}" to the draft.`, 'info');
   }
 
   // Search & Filter listeners
@@ -1802,11 +1694,19 @@
     els.btnToggleGlobalRules.addEventListener('click', () => {
       const isOpen = els.globalInstructionsBody.style.display !== 'none';
       els.globalInstructionsBody.style.display = isOpen ? 'none' : 'block';
+      els.btnToggleGlobalRules.setAttribute('aria-expanded', String(!isOpen));
       if (els.iconChevronGlobal) {
         els.iconChevronGlobal.style.transform = isOpen ? 'rotate(0deg)' : 'rotate(180deg)';
       }
     });
   }
+
+  els.btnToggleGlobalRules.addEventListener('keydown', event => {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      els.btnToggleGlobalRules.click();
+    }
+  });
 
   // Cards List Action delegation
   if (els.instructionsCardsList) {
@@ -1844,7 +1744,7 @@
             id: 'custom_' + Date.now(),
             name: `${rule.name} (Copy)`,
             is_preset: false,
-            priority: (rule.priority || 1) + 1
+            priority: Math.min(99, (rule.priority || 1) + 1)
           };
           state.instructions.file_types.push(duplicated);
           state.instructions.file_types.sort((a, b) => (a.priority || 999) - (b.priority || 999));
@@ -1878,154 +1778,94 @@
     els.btnAddFileType.addEventListener('click', () => openRuleModal(null));
   }
 
-  // Modal actions
-  if (els.btnCloseRuleModal) els.btnCloseRuleModal.addEventListener('click', closeRuleModal);
-  if (els.btnCancelRuleModal) els.btnCancelRuleModal.addEventListener('click', closeRuleModal);
-  if (els.btnSaveRuleModal) els.btnSaveRuleModal.addEventListener('click', saveRuleFromModal);
+  els.btnCloseRuleModal.addEventListener('click', () => els.modalEditInstruction.close());
+  els.btnCancelRuleModal.addEventListener('click', () => els.modalEditInstruction.close());
+  els.formEditRule.addEventListener('submit', event => {
+    event.preventDefault();
+    saveRuleFromModal();
+  });
 
-  // Close modals on Escape key or backdrop click
-  window.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') {
-      if (els.modalEditInstruction && els.modalEditInstruction.style.display !== 'none') {
-        closeRuleModal();
+  async function persistInstructions(reset = false) {
+    const api = window.pywebview?.api;
+    if (!api) {
+      showToast('Open the desktop app to save instructions.', 'info');
+      return;
+    }
+    const revision = state.instructionsRevision;
+    state.savingInstructions = true;
+    updateInstructionActions();
+    try {
+      const result = reset ? await api.reset_instructions() : await api.save_instructions(state.instructions);
+      if (!result?.success) throw new Error(result?.error || 'Unknown error');
+      if (state.instructionsRevision === revision) {
+        state.instructions = result.instructions;
+        setInstructionsDirty(false);
+        renderInstructionsUI();
       }
-      if (els.modalPromptPreview && els.modalPromptPreview.style.display !== 'none') {
-        els.modalPromptPreview.style.display = 'none';
-      }
+      showToast(reset ? 'Default instructions restored.' : 'Document instructions saved.', 'success');
+    } catch (error) {
+      showToast(`Could not ${reset ? 'reset' : 'save'} instructions: ${error.message || error}`, 'error');
+    } finally {
+      state.savingInstructions = false;
+      updateInstructionActions();
+    }
+  }
+
+  els.btnSaveInstructions.addEventListener('click', () => persistInstructions());
+  els.btnResetInstructions.addEventListener('click', () => {
+    if (confirm('Restore the default rules and remove all custom document types?')) persistInstructions(true);
+  });
+
+  function openPromptDialog(title, subtitle, prompt) {
+    if (els.modalPromptPreview.open) return;
+    els.promptModalTitle.textContent = title;
+    els.promptModalSubtitle.textContent = subtitle;
+    els.promptPreviewText.textContent = prompt;
+    els.modalPromptPreview.showModal();
+  }
+
+  els.btnPreviewPrompt.addEventListener('click', async () => {
+    if (!window.pywebview?.api) {
+      showToast('Open the desktop app to preview the processing prompt.', 'info');
+      return;
+    }
+    try {
+      const isDraft = state.isDirtyInstructions;
+      const result = await window.pywebview.api.preview_instructions(state.instructions);
+      const subtitle = isDraft
+        ? 'Preview of your draft. Save instructions to use this prompt on new scans.'
+        : 'Prompt generated from your saved document rules.';
+      openPromptDialog('Processing prompt', subtitle, result.prompt_preview);
+    } catch (error) {
+      showToast(`Could not preview the prompt: ${error}`, 'error');
     }
   });
 
-  [els.modalEditInstruction, els.modalPromptPreview].forEach(backdrop => {
-    if (backdrop) {
-      backdrop.addEventListener('click', (e) => {
-        if (e.target === backdrop) {
-          backdrop.style.display = 'none';
-          if (backdrop === els.modalEditInstruction) state.editingRuleId = null;
-        }
-      });
+  els.btnRuleWritingPrompt.addEventListener('click', () => {
+    openPromptDialog(
+      'Draft a rule with AI',
+      'Copy this prompt into your AI assistant and fill in the Rule brief with redacted examples.',
+      els.ruleWritingPrompt.content.textContent.trim()
+    );
+  });
+  els.btnClosePromptModal.addEventListener('click', () => els.modalPromptPreview.close());
+  els.btnDismissPromptModal.addEventListener('click', () => els.modalPromptPreview.close());
+
+  els.btnCopyPrompt.addEventListener('click', async () => {
+    const text = els.promptPreviewText.textContent;
+    try {
+      await navigator.clipboard.writeText(text);
+      els.txtCopyPrompt.textContent = 'Copied';
+    } catch {
+      const selection = window.getSelection();
+      els.promptPreviewText.parentElement.focus();
+      selection.selectAllChildren(els.promptPreviewText);
+      els.txtCopyPrompt.textContent = 'Press Ctrl+C to copy';
     }
   });
-
-  // Save Instructions Action
-  if (els.btnSaveInstructions) {
-    els.btnSaveInstructions.addEventListener('click', async () => {
-      if (!window.pywebview || !window.pywebview.api) {
-        showToast('Connecting to desktop backend...', 'info');
-        return;
-      }
-
-      try {
-        showToast('Saving document instructions...', 'info');
-        const res = await window.pywebview.api.save_instructions(state.instructions);
-        if (res && res.success) {
-          if (res.instructions) state.instructions = res.instructions;
-          if (res.prompt_preview) state.promptPreview = res.prompt_preview;
-          setInstructionsDirty(false);
-          renderInstructionsUI();
-          showToast('Document instructions saved and applied to active ingestion!', 'success');
-        } else {
-          showToast(`Failed to save instructions: ${res ? res.error : 'Unknown error'}`, 'error');
-        }
-      } catch (err) {
-        showToast(`Save error: ${err}`, 'error');
-      }
-    });
-  }
-
-  // Reset Instructions Action
-  if (els.btnResetInstructions) {
-    els.btnResetInstructions.addEventListener('click', async () => {
-      if (!window.pywebview || !window.pywebview.api) return;
-
-      if (!confirm('Are you sure you want to reset all document instructions to preset defaults? Any custom document types will be removed.')) {
-        return;
-      }
-
-      try {
-        showToast('Resetting document instructions...', 'info');
-        const res = await window.pywebview.api.reset_instructions();
-        if (res && res.success) {
-          if (res.instructions) state.instructions = res.instructions;
-          if (res.prompt_preview) state.promptPreview = res.prompt_preview;
-          setInstructionsDirty(false);
-          renderInstructionsUI();
-          showToast('Document instructions restored to preset defaults.', 'info');
-        } else {
-          showToast(`Reset failed: ${res ? res.error : 'Unknown error'}`, 'error');
-        }
-      } catch (err) {
-        showToast(`Reset error: ${err}`, 'error');
-      }
-    });
-  }
-
-  // Prompt Preview Modal Action
-  if (els.btnPreviewPrompt) {
-    els.btnPreviewPrompt.addEventListener('click', async () => {
-      if (window.pywebview && window.pywebview.api) {
-        try {
-          const res = await window.pywebview.api.get_instructions();
-          if (res && res.prompt_preview) {
-            state.promptPreview = res.prompt_preview;
-          }
-        } catch (e) {
-          console.warn('Could not refresh prompt preview:', e);
-        }
-      }
-
-      let preview = state.promptPreview;
-      if (!preview && state.instructions) {
-        const g = state.instructions.global_instructions || {};
-        const activeRules = (state.instructions.file_types || [])
-          .filter(r => r.enabled !== false)
-          .sort((a, b) => (a.priority || 99) - (b.priority || 99))
-          .map((r, idx) => `Rule ${idx + 1} (${r.name}):\n- Match Keywords: ${(r.match_keywords || r.keywords || []).join(', ')}\n- Format: "${r.naming_format || r.format_pattern || ''}"\n- Guidance: ${r.instructions || ''}`)
-          .join('\n\n');
-
-        const parts = [];
-        if (g.system_role) parts.push(g.system_role);
-        if (activeRules) parts.push(`### DOCUMENT TYPE CLASSIFICATION RULES:\n${activeRules}`);
-        if (g.client_rules) parts.push(g.client_rules);
-        if (g.formatting_rules) parts.push(g.formatting_rules);
-        preview = parts.join('\n\n').trim();
-      }
-
-      if (els.promptPreviewText) {
-        els.promptPreviewText.textContent = preview || 'No prompt preview available.';
-      }
-      if (els.modalPromptPreview) {
-        els.modalPromptPreview.style.display = 'flex';
-      }
-    });
-  }
-
-  if (els.btnClosePromptModal) {
-    els.btnClosePromptModal.addEventListener('click', () => {
-      if (els.modalPromptPreview) els.modalPromptPreview.style.display = 'none';
-    });
-  }
-  if (els.btnDismissPromptModal) {
-    els.btnDismissPromptModal.addEventListener('click', () => {
-      if (els.modalPromptPreview) els.modalPromptPreview.style.display = 'none';
-    });
-  }
-
-  if (els.btnCopyPrompt) {
-    els.btnCopyPrompt.addEventListener('click', async () => {
-      const text = (els.promptPreviewText && els.promptPreviewText.textContent) || state.promptPreview || '';
-      if (!text) return;
-      try {
-        await navigator.clipboard.writeText(text);
-        if (els.txtCopyPrompt) els.txtCopyPrompt.textContent = 'Copied to Clipboard!';
-        showToast('Prompt copied to clipboard!', 'success');
-        setTimeout(() => {
-          if (els.txtCopyPrompt) els.txtCopyPrompt.textContent = 'Copy Prompt to Clipboard';
-        }, 2500);
-      } catch (err) {
-        showToast('Could not copy to clipboard.', 'error');
-      }
-    });
-  }
+  els.modalPromptPreview.addEventListener('close', () => {
+    els.txtCopyPrompt.textContent = 'Copy prompt';
+  });
 
   // Load Initial Settings & Data from Backend
   async function loadInitialData() {
@@ -2040,12 +1880,14 @@
 
         if (data.settings) {
           const s = data.settings;
-          els.settingWatchDir.value = (s.watch_directories && s.watch_directories[0]) || '';
+          providerPresets = data.provider_presets || {};
+          els.settingWatchDir.value = (s.watch_directories || []).join('; ');
           if (els.settingClientsDir) {
             els.settingClientsDir.value = s.clients_directory || '';
           }
           els.settingProvider.value = s.provider || 'native';
-          els.settingModel.value = s.model_name || 'Built-in Rules + Local PP-OCR';
+          els.settingModel.value = s.model_name || '';
+          els.settingBaseUrl.value = s.base_url || '';
           els.settingApiKey.value = s.api_key || '';
           els.settingWorkers.value = s.num_workers || 2;
           els.settingStability.value = s.stability_timeout || 30;
@@ -2068,7 +1910,6 @@
 
         if (data.instructions) {
           state.instructions = data.instructions;
-          state.promptPreview = data.prompt_preview || '';
           renderInstructionsUI();
         }
       }
@@ -2088,45 +1929,8 @@
     loadInitialData();
   });
 
-  // Standalone browser preview fallback (when opened directly in browser or subagent)
-  window.addEventListener('DOMContentLoaded', () => {
-    setTimeout(async () => {
-      if (!window.pywebview && (!state.instructions.file_types || state.instructions.file_types.length === 0)) {
-        try {
-          const res = await fetch('../instructions.json');
-          if (res.ok) {
-            const data = await res.json();
-            if (data && data.file_types) {
-              state.instructions = data;
-              renderInstructionsUI();
-            }
-          }
-        } catch (e) {
-          console.debug('Standalone fallback instructions fetch not available:', e);
-        }
-
-        try {
-          const sRes = await fetch('../settings.json');
-          if (sRes.ok) {
-            const sData = await sRes.json();
-            if (sData) {
-              if (els.settingWatchDir && sData.watch_directories) els.settingWatchDir.value = sData.watch_directories[0] || '';
-              if (els.settingClientsDir) els.settingClientsDir.value = sData.clients_directory || '';
-              if (els.settingProvider && sData.provider) els.settingProvider.value = sData.provider;
-              if (els.settingModel && sData.model_name) els.settingModel.value = sData.model_name;
-              if (els.settingWorkers && sData.num_workers) els.settingWorkers.value = sData.num_workers;
-              if (els.settingStability && sData.stability_timeout) els.settingStability.value = sData.stability_timeout;
-              updateProviderUI(els.settingProvider ? els.settingProvider.value : 'native');
-            }
-          }
-        } catch (e) {
-          console.debug('Standalone fallback settings fetch not available:', e);
-        }
-
-        snapshotSettings();
-      }
-    }, 150);
-  });
+  setInstructionsDirty(false);
+  snapshotSettings();
 
   // Close any open client dropdowns when clicking outside
   document.addEventListener('click', (e) => {

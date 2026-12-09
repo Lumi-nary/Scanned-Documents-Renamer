@@ -5,12 +5,14 @@ import logging
 import subprocess
 import shutil
 import re
+from dataclasses import replace
 from typing import Optional, Dict, Any, List
+from urllib.parse import urlsplit
 
 import webview
 from webview import FileDialog
 
-from src.config import PipelineConfig
+from src.config import PROVIDER_PRESETS, PipelineConfig
 from src.pipeline_daemon import PipelineDaemon
 
 if sys.platform == "win32":
@@ -60,6 +62,7 @@ class DesktopBridgeAPI:
         return {
             "status": self._daemon.get_status(),
             "settings": self._daemon.config.to_dict(),
+            "provider_presets": PROVIDER_PRESETS,
             "recent_records": self._daemon.get_recent_records(50),
             "client_list": self.get_client_list(),
             "instructions": inst_data.get("instructions"),
@@ -143,7 +146,22 @@ class DesktopBridgeAPI:
         Saves updated settings to settings.json and refreshes daemon configuration.
         """
         try:
-            cfg = self._daemon.config
+            previous = self._daemon.config
+            cfg = replace(previous, watch_directory=None)
+            provider = settings_dict.get("provider", previous.provider)
+            if provider != previous.provider:
+                if provider not in PROVIDER_PRESETS and provider != "mock":
+                    raise ValueError("Select a supported AI provider.")
+                cfg.apply_provider_preset(provider)
+                cfg.provider = provider
+                cfg.api_key = ""
+            if "base_url" in settings_dict and cfg.provider == "custom":
+                cfg.base_url = settings_dict["base_url"].strip().rstrip("/")
+            if cfg.provider == "custom":
+                url = urlsplit(cfg.base_url)
+                if (url.scheme not in ("http", "https") or not url.hostname or url.username is not None
+                        or url.query or url.fragment or url.path.endswith("/chat/completions")):
+                    raise ValueError("Enter an HTTP(S) API base URL without credentials or /chat/completions.")
             if "watch_directories" in settings_dict:
                 raw_dirs = settings_dict["watch_directories"]
                 parsed_dirs = []
@@ -162,12 +180,10 @@ class DesktopBridgeAPI:
             if "clients_directory" in settings_dict:
                 cdir = settings_dict["clients_directory"]
                 cfg.clients_directory = os.path.abspath(str(cdir).strip()) if cdir and str(cdir).strip() else None
-            if "provider" in settings_dict:
-                cfg.provider = settings_dict["provider"]
-                if cfg.provider != "mock":
-                    cfg.apply_provider_preset(cfg.provider)
-            if "model_name" in settings_dict and settings_dict["model_name"]:
-                cfg.model_name = settings_dict["model_name"]
+            if "model_name" in settings_dict and cfg.provider not in ("native", "mock"):
+                cfg.model_name = settings_dict["model_name"].strip()
+                if not cfg.model_name:
+                    raise ValueError("Enter the model ID for the selected AI provider.")
             if "api_key" in settings_dict:
                 cfg.api_key = settings_dict["api_key"]
             if "num_workers" in settings_dict:
@@ -180,14 +196,22 @@ class DesktopBridgeAPI:
                 cfg.update_clients_docx = bool(settings_dict["update_clients_docx"])
             if "enable_active_client" in settings_dict:
                 cfg.enable_active_client = bool(settings_dict["enable_active_client"])
-                self._daemon.set_active_client_enabled(cfg.enable_active_client)
 
             # Persist to settings.json
             cfg.save(self._settings_file)
+            self._daemon.apply_settings(cfg)
+            if cfg.enable_active_client != previous.enable_active_client:
+                self._daemon.set_active_client_enabled(cfg.enable_active_client)
+            self._daemon.client_mgr.update_docx = cfg.update_clients_docx
 
             # Update daemon watch directories and clients directory
-            enqueued_files = self._daemon.update_watch_directories(cfg.watch_directories)
-            discovered_clients = self._daemon.update_clients_directory(cfg.clients_directory)
+            enqueued_files = []
+            if cfg.watch_directories != previous.watch_directories:
+                enqueued_files = self._daemon.update_watch_directories(cfg.watch_directories)
+            if cfg.clients_directory != previous.clients_directory:
+                discovered_clients = self._daemon.update_clients_directory(cfg.clients_directory)
+            else:
+                discovered_clients = self._daemon.get_client_directories()
             logger.info(f"Settings updated and saved successfully: {len(discovered_clients)} client folders discovered, {len(enqueued_files)} documents enqueued.")
             return {
                 "success": True,
@@ -203,8 +227,7 @@ class DesktopBridgeAPI:
         """
         Starts the background ingestion daemon.
         """
-        is_mock = self._daemon.config.provider.lower() == "mock"
-        started = self._daemon.start(mock_mode=is_mock)
+        started = self._daemon.start()
         return {"success": started, "status": self._daemon.get_status()}
 
     def stop_pipeline(self) -> Dict[str, Any]:
@@ -297,6 +320,10 @@ class DesktopBridgeAPI:
         except Exception as e:
             logger.error(f"Failed to save instructions: {e}")
             return {"success": False, "error": str(e)}
+
+    def preview_instructions(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+        """Compile the editor draft without saving it or changing worker instructions."""
+        return {"prompt_preview": self._daemon.instructions_mgr.get_system_prompt(payload)}
 
     def reset_instructions(self) -> Dict[str, Any]:
         """

@@ -2,8 +2,8 @@
   "version": "1.0",
   "global_instructions": {
     "system_role": "You are an automated document vision & OCR assistant for scanning and classifying files.\nVisually inspect the DOCUMENT IMAGE provided to accurately identify the main Document Title/Header, Subject/Re line, and relevant dates or reference numbers.",
-    "client_rules": "1. Corporate Officer & Secretary Pattern:\n   - The client name is EXCLUSIVELY the corporation whose Officer (Corporate Secretary, Treasurer, President) is certifying the document (e.g. \"Treasurer of ACME MANAGEMENT CORP.\" -> \"Acme Management Corp\", \"being the duly qualified Corporate Secretary of ACME MANAGEMENT CORP.\" -> \"Acme Management Corp\", \"being the Corporate Secretary of GLOBAL GROUP CORPORATION\" -> \"Global Group Corporation\").\n   - Look for phrases such as:\n     * \"Treasurer of [Client Name]\" or \"I am the Treasurer of [Client Name]\"\n     * \"Corporate Secretary of [Client Name]\" or \"Corporate Secretary [Client Name]\"\n     * \"being the duly qualified Corporate Secretary of [Client Name]\"\n     * \"being the Corporate Secretary of [Client Name]\"\n     * \"duly elected and qualified Corporate Secretary of [Client Name]\"\n     * \"incumbent Corporate Secretary [Client Name]\"\n     * \"President of [Client Name]\"\n   - Extract ONLY the Client Name / Corporate Name as the \"client_name\" (e.g. \"Acme Management Corp\", \"Global Group Corporation\", \"Nexus Media, Inc.\", \"Bluestar J3 Corp\").\n   - CRITICAL PROHIBITION - NEVER USE THE BANK OR THIRD PARTY AS CLIENT:\n     * Resolutions frequently authorize transacting with banks (e.g. \"transact with BDO UNIBANK, INC.\", \"BDO Leasing\", \"BDO Rental\", \"BDO Capital\", \"BDO Private Bank\", \"Landbank\", \"Security Bank\", \"Metrobank\").\n     * The bank is a THIRD PARTY the company is transacting with. THE BANK IS NOT THE CLIENT!\n     * NEVER set \"client_name\" to \"BDO Unibank, Inc.\", \"BDO\", or any other bank mentioned in the resolution.\n     * ALWAYS set \"client_name\" to the issuing corporation whose Secretary certified the document (e.g. \"Acme Management Corp\").\n   - CRITICAL PROHIBITION - NEVER HALLUCINATE OR EXTRACT ACTION CLAUSES AS CLIENT:\n     * The client name MUST be a real corporation or business entity name.\n     * NEVER output action clauses or phrases like \"Receive For And On Behalf Of The Corporation\", \"Authorized To Receive\", \"Open And Maintain\", \"Depose And State\"!\n     * ALWAYS output the actual corporation certified (e.g. \"Acme Management Corp\").\n\n2. Acronyms vs. Title Casing:\n   - We CANNOT have all capital letters unless it is deemed initials / acronyms.\n   - Keep true business initials / acronyms in all caps: e.g. \"J3\", \"OPC\", \"LLC\", \"GRM\", \"RCBC\".\n   - Convert standard English and corporate words to Title Case: \"Management\", \"Group\", \"Corporation\", \"Media\", \"Ventures\", \"Development\", \"Holdings\".\n   - Suffix \"Corp\": Format as \"Corp\" (e.g. \"Acme Management Corp\", \"Bluestar J3 Corp\", \"Cascade Ventures, Corp\").\n   - Examples:\n     * \"ACME MANAGEMENT CORP.,\" -> \"Acme Management Corp\"\n     * \"GLOBAL GROUP CORPORATION\" -> \"Global Group Corporation\"\n     * \"BLUESTAR J3 CORP.,\" -> \"Bluestar J3 Corp\"\n     * \"NEXUS MEDIA, INC.\" -> \"Nexus Media, Inc.\"\n     * \"CASCADE VENTURES, CORP\" -> \"Cascade Ventures, Corp\"\n     * \"VERTEX CONSULTANCY, OPC\" -> \"Vertex Consultancy, OPC\"\n     * \"ATLAS PHARMACEUTICALS, INC.\" -> \"Atlas Pharmaceuticals, Inc.\"",
-    "formatting_rules": "Respond ONLY with a single raw JSON object containing \"filename\", \"client_name\", and \"doc_date\" keys.\nEXAMPLE RESPONSES:\n{\"filename\": \"Secretary's Certificate Doc. No. 384.pdf\", \"client_name\": \"Acme Management Corp\", \"doc_date\": \"08/15/2025\"}\n{\"filename\": \"Secretary's Certificate Doc. No. 385.pdf\", \"client_name\": \"Acme Management Corp\", \"doc_date\": \"09/10/2025\"}\n{\"filename\": \"Secretary's Certificate Doc. No. 467.pdf\", \"client_name\": \"Global Group Corporation\", \"doc_date\": \"09/12/2025\"}\n{\"filename\": \"Secretary's Certificate Doc. No. 520.pdf\", \"client_name\": \"Nexus Media, Inc.\", \"doc_date\": \"12/29/2025\"}\n{\"filename\": \"Secretary's Certificate Doc. No. 74.pdf\", \"client_name\": \"Bluestar J3 Corp\", \"doc_date\": \"03/28/2025\"}\n{\"filename\": \"Secretary's Certificate 05_12_2025.pdf\", \"client_name\": \"Apex Ventures, Inc.\", \"doc_date\": \"05/12/2025\"}\n{\"filename\": \"20220129.pdf\", \"client_name\": \"Sunnyvale Community Homeowners' Association\", \"doc_date\": \"02/24/2022\"}\n{\"filename\": \"1185.pdf\", \"client_name\": \"Sunnyvale Community Homeowners' Association\", \"doc_date\": \"09/10/2024\"}\n{\"filename\": \"Liquidation of Deposit for Out-of-Pocket Expenses 12_09_2020.pdf\", \"client_name\": \"Horizon Renewable Energy Corporation\", \"doc_date\": \"12/09/2020\"}\n{\"filename\": \"Retainer Services Proposal 09_22_2017.pdf\", \"client_name\": \"Beacon Homes Development Corporation\", \"doc_date\": \"09/22/2017\"}\n{\"filename\": \"20220540.pdf\", \"client_name\": \"Beacon Homes Development Corporation\", \"doc_date\": \"07/08/2022\"}\n{\"filename\": \"Transmittal Sheet 01_08_2024.pdf\", \"client_name\": \"Zenith Realty Development Corp.\", \"doc_date\": \"01/08/2024\"}\n{\"filename\": \"Certificate of Incorporation 2025030195697-02.pdf\", \"client_name\": \"Vertex Consultancy, OPC\", \"doc_date\": \"03/28/2025\"}\n{\"filename\": \"Certificate of Registration 041RC20250000005534.pdf\", \"client_name\": \"Atlas Pharmaceuticals, Inc.\", \"doc_date\": \"10/20/2025\"}\n{\"filename\": \"Authority to Print 041RC20250000005534.pdf\", \"client_name\": \"Atlas Pharmaceuticals, Inc.\", \"doc_date\": \"10/20/2025\"}\n{\"filename\": \"Application for Registration 682-974-124-00000.pdf\", \"client_name\": \"Atlas Pharmaceuticals, Inc.\", \"doc_date\": \"10/20/2025\"}\n{\"filename\": \"Monthly Documentary Stamp Tax Declaration Return 08_2025.pdf\", \"client_name\": \"Atlas Pharmaceuticals, Inc.\", \"doc_date\": \"08/2025\"}\n{\"filename\": \"Certificate of Incorporation 2025060206219-60.pdf\", \"client_name\": \"Summit Trade Distribution, Inc.\", \"doc_date\": null}\n{\"filename\": \"Unrecognized.pdf\", \"client_name\": null, \"doc_date\": null}"
+    "client_rules": "1. Corporate Officer & Secretary Pattern:\n   - The client name is EXCLUSIVELY the corporation whose Officer (Corporate Secretary, Treasurer, President) is certifying the document (e.g. \"Treasurer of ACME MANAGEMENT CORP.\" -> \"Acme Management Corp\", \"being the duly qualified Corporate Secretary of ACME MANAGEMENT CORP.\" -> \"Acme Management Corp\", \"being the Corporate Secretary of GLOBAL GROUP CORPORATION\" -> \"Global Group Corporation\").\n   - Look for phrases such as:\n     * \"Treasurer of [Client Name]\" or \"I am the Treasurer of [Client Name]\"\n     * \"Corporate Secretary of [Client Name]\" or \"Corporate Secretary [Client Name]\"\n     * \"being the duly qualified Corporate Secretary of [Client Name]\"\n     * \"being the Corporate Secretary of [Client Name]\"\n     * \"duly elected and qualified Corporate Secretary of [Client Name]\"\n     * \"incumbent Corporate Secretary [Client Name]\"\n     * \"President of [Client Name]\"\n   - Extract ONLY the Client Name / Corporate Name as the \"client_name\" (e.g. \"Acme Management Corp\", \"Global Group Corporation\", \"Nexus Media, Inc.\", \"Bluestar J3 Corp\").\n   - CRITICAL PROHIBITION - NEVER USE THE BANK OR THIRD PARTY AS CLIENT:\n     * Resolutions frequently authorize transacting with banks (e.g. \"transact with BDO UNIBANK, INC.\", \"BDO Leasing\", \"BDO Rental\", \"BDO Capital\", \"BDO Private Bank\", \"Landbank\", \"Security Bank\", \"Metrobank\").\n     * The bank is a THIRD PARTY the company is transacting with. THE BANK IS NOT THE CLIENT!\n     * NEVER set \"client_name\" to \"BDO Unibank, Inc.\", \"BDO\", or any other bank mentioned in the resolution.\n     * ALWAYS set \"client_name\" to the issuing corporation whose Secretary certified the document (e.g. \"Acme Management Corp\").\n   - CRITICAL PROHIBITION - NEVER HALLUCINATE OR EXTRACT ACTION CLAUSES AS CLIENT:\n     * The client name MUST be a real corporation or business entity name.\n     * NEVER output action clauses or phrases like \"Receive For And On Behalf Of The Corporation\", \"Authorized To Receive\", \"Open And Maintain\", \"Depose And State\"!\n     * ALWAYS output the actual corporation certified (e.g. \"Acme Management Corp\").\n\n2. Acronyms vs. Title Casing:\n   - We CANNOT have all capital letters unless it is deemed initials / acronyms.\n   - Keep true business initials / acronyms in all caps: e.g. \"J3\", \"OPC\", \"LLC\", \"GRM\", \"RCBC\".\n   - Convert standard English and corporate words to Title Case: \"Management\", \"Group\", \"Corporation\", \"Media\", \"Ventures\", \"Development\", \"Holdings\".\n   - Suffix \"Corp\": Format as \"Corp\" (e.g. \"Acme Management Corp\", \"Bluestar J3 Corp\", \"Cascade Ventures, Corp\").\n   - Examples:\n     * \"ACME MANAGEMENT CORP.,\" -> \"Acme Management Corp\"\n     * \"GLOBAL GROUP CORPORATION\" -> \"Global Group Corporation\"\n     * \"BLUESTAR J3 CORP.,\" -> \"Bluestar J3 Corp\"\n     * \"NEXUS MEDIA, INC.\" -> \"Nexus Media, Inc.\"\n     * \"CASCADE VENTURES, CORP\" -> \"Cascade Ventures, Corp\"\n     * \"VERTEX CONSULTANCY, OPC\" -> \"Vertex Consultancy, OPC\"\n     * \"ATLAS PHARMACEUTICALS, INC.\" -> \"Atlas Pharmaceuticals, Inc.\"\n\n3. SEC Filings & Company Name Pattern:\n   - For SEC received receipts or filings (e.g. GIS, FES, AFS), extract the Company Name from \"Company Name: [Name]\" or \"CORPORATE NAME: [Name]\" (e.g. \"Company Name: 1SAMPLE INC.\" -> \"1Sample Inc.\", \"CORPORATE NAME: 1sample Inc. doing business under...\" -> \"1Sample Inc.\").\n   - Disregard phrases like \"doing business under the name and style of...\"",
+    "formatting_rules": "Respond ONLY with a single raw JSON object containing \"filename\", \"client_name\", and \"doc_date\" keys.\nEXAMPLE RESPONSES:\n{\"filename\": \"GIS_1Sample Inc_2025.pdf\", \"client_name\": \"1Sample Inc.\", \"doc_date\": \"06/06/2025\"}\n{\"filename\": \"FES_1Sample Inc_2025.pdf\", \"client_name\": \"1Sample Inc.\", \"doc_date\": \"2025\"}\n{\"filename\": \"Secretary's Certificate Doc. No. 384.pdf\", \"client_name\": \"Acme Management Corp\", \"doc_date\": \"08/15/2025\"}\n{\"filename\": \"Secretary's Certificate Doc. No. 385.pdf\", \"client_name\": \"Acme Management Corp\", \"doc_date\": \"09/10/2025\"}\n{\"filename\": \"Secretary's Certificate Doc. No. 467.pdf\", \"client_name\": \"Global Group Corporation\", \"doc_date\": \"09/12/2025\"}\n{\"filename\": \"Secretary's Certificate Doc. No. 520.pdf\", \"client_name\": \"Nexus Media, Inc.\", \"doc_date\": \"12/29/2025\"}\n{\"filename\": \"Secretary's Certificate Doc. No. 74.pdf\", \"client_name\": \"Bluestar J3 Corp\", \"doc_date\": \"03/28/2025\"}\n{\"filename\": \"Secretary's Certificate 05_12_2025.pdf\", \"client_name\": \"Apex Ventures, Inc.\", \"doc_date\": \"05/12/2025\"}\n{\"filename\": \"20220129.pdf\", \"client_name\": \"Sunnyvale Community Homeowners' Association\", \"doc_date\": \"02/24/2022\"}\n{\"filename\": \"1185.pdf\", \"client_name\": \"Sunnyvale Community Homeowners' Association\", \"doc_date\": \"09/10/2024\"}\n{\"filename\": \"Liquidation of Deposit for Out-of-Pocket Expenses 12_09_2020.pdf\", \"client_name\": \"Horizon Renewable Energy Corporation\", \"doc_date\": \"12/09/2020\"}\n{\"filename\": \"Retainer Services Proposal 09_22_2017.pdf\", \"client_name\": \"Beacon Homes Development Corporation\", \"doc_date\": \"09/22/2017\"}\n{\"filename\": \"Your Outstanding Account in the Amount of Php 12,345.67 02_06_2024.pdf\", \"client_name\": \"Example Building Systems Corporation\", \"doc_date\": \"02/06/2024\"}\n{\"filename\": \"20220540.pdf\", \"client_name\": \"Beacon Homes Development Corporation\", \"doc_date\": \"07/08/2022\"}\n{\"filename\": \"Transmittal Sheet 01_08_2024.pdf\", \"client_name\": \"Zenith Realty Development Corp.\", \"doc_date\": \"01/08/2024\"}\n{\"filename\": \"Certificate of Incorporation 2025030195697-02.pdf\", \"client_name\": \"Vertex Consultancy, OPC\", \"doc_date\": \"03/28/2025\"}\n{\"filename\": \"Certificate of Registration 041RC20250000005534.pdf\", \"client_name\": \"Atlas Pharmaceuticals, Inc.\", \"doc_date\": \"10/20/2025\"}\n{\"filename\": \"Authority to Print 041RC20250000005534.pdf\", \"client_name\": \"Atlas Pharmaceuticals, Inc.\", \"doc_date\": \"10/20/2025\"}\n{\"filename\": \"Application for Registration 682-974-124-00000.pdf\", \"client_name\": \"Atlas Pharmaceuticals, Inc.\", \"doc_date\": \"10/20/2025\"}\n{\"filename\": \"Monthly Documentary Stamp Tax Declaration Return 08_2025.pdf\", \"client_name\": \"Atlas Pharmaceuticals, Inc.\", \"doc_date\": \"08/2025\"}\n{\"filename\": \"Certificate of Incorporation 2025060206219-60.pdf\", \"client_name\": \"Summit Trade Distribution, Inc.\", \"doc_date\": null}\n{\"filename\": \"Unrecognized.pdf\", \"client_name\": null, \"doc_date\": null}"
   },
   "file_types": [
     {
@@ -17,14 +17,29 @@
         "Accounting of Deposit"
       ],
       "naming_format": "Liquidation of Deposit for Out-of-Pocket Expenses MM_DD_YYYY.pdf",
-      "instructions": "- Check if header/title or Subject/Re line contains \"Liquidation of Deposit\" or \"Accounting of Deposit\".\n- CRITICAL: \"Liquidation of Deposit\" takes HIGHER PRIORITY over Rule 2 (Statement of Account / OPE). Do NOT classify \"Liquidation of Deposit\" under Statement of Account / OPE, and do NOT strip the document title to numbers-only!\n- Format: \"Liquidation of Deposit for Out-of-Pocket Expenses MM_DD_YYYY.pdf\" (e.g. \"Liquidation of Deposit for Out-of-Pocket Expenses 12_09_2020.pdf\")."
+      "instructions": "- Check if header/title or Subject/Re line contains \"Liquidation of Deposit\" or \"Accounting of Deposit\".\n- CRITICAL: \"Liquidation of Deposit\" takes HIGHER PRIORITY over the Statement of Account / OPE rule. Do NOT classify \"Liquidation of Deposit\" under Statement of Account / OPE, and do NOT strip the document title to numbers-only!\n- Format: \"Liquidation of Deposit for Out-of-Pocket Expenses MM_DD_YYYY.pdf\" (e.g. \"Liquidation of Deposit for Out-of-Pocket Expenses 12_09_2020.pdf\")."
+    },
+    {
+      "id": "re_letters",
+      "name": "Letters Titled by 'Re:' Line (Outstanding Account, Demand, Follow-up Letters)",
+      "is_preset": true,
+      "enabled": true,
+      "priority": 2,
+      "match_keywords": [
+        "Re:",
+        "Re :",
+        "Your Outstanding Account",
+        "Outstanding Account"
+      ],
+      "naming_format": "<Re_Line_Text> MM_DD_YYYY.pdf (e.g. Your Outstanding Account in the Amount of Php 12,345.67 02_06_2024.pdf)",
+      "instructions": "- Applies to LETTERS (usually on a law-office or company letterhead) that have NO printed document title of their own. The \"Re:\" / \"Re :\" line serves as the document title. It is often printed as \"Re\", a tab, then \":\", and is often underlined.\n- Typical layout: letterhead -> letter date -> addressee block (company name, \"c/o ...\", address) -> \"Re : <subject>\" -> salutation (\"Gentlemen:\", \"Dear Sir/Madam:\") -> body -> \"Very truly yours,\" / \"Noted by:\" signatures.\n- CRITICAL: This rule takes HIGHER PRIORITY over the Statement of Account / OPE rule. These letters often mention \"Statements of Account\" and list SOA numbers (e.g. \"2023-0001\", \"2024-0002\") in a table in the body. Those SOA numbers are only references. Do NOT classify the letter as a Statement of Account, and do NOT name it with SOA digits (e.g. NOT \"20230001.pdf\"). Use the SOA rule ONLY when \"Statement of Account\" / \"SOA\" is the printed title/header of the page itself.\n- EXCEPTION: If the Re: line says \"Liquidation of Deposit\" or \"Accounting of Deposit\", use the Liquidation of Deposit rule instead.\n- Extract the full text after \"Re:\" / \"Re :\" exactly as printed. Keep its wording, \"Php\" / \"P\" currency labels, and amounts with commas and decimals (e.g. \"Your Outstanding Account in the Amount of Php 12,345.67\"). Drop the \"Re\" label and its colon. If the Re: line wraps onto two lines, join them with a single space.\n- Remove characters not allowed in filenames (\\ : * ? \" < > |) and replace \"/\" with a space.\n- Date: use the letter date printed below the letterhead (e.g. \"February 6, 2024\" -> \"02_06_2024\"). Do NOT use a \"RECEIVED\" stamp date, handwritten dates, payment dates mentioned in the body, or the SOA dates listed in the table.\n- Format: \"<Re_Line_Text> MM_DD_YYYY.pdf\" with a single space before the date (e.g. \"Your Outstanding Account in the Amount of Php 12,345.67 02_06_2024.pdf\", \"Your Outstanding Account in the Amount of Php 23,456.78 05_08_2024.pdf\").\n- Client name: the ADDRESSEE company in the address block above the Re: line (e.g. \"EXAMPLE BUILDING SYSTEMS CORPORATION\" -> \"Example Building Systems Corporation\"). NEVER use the sender's letterhead (the law office or firm sending the letter), and NEVER use the \"c/o\" company.\n- doc_date: the letter date as MM/DD/YYYY (e.g. \"02/06/2024\")."
     },
     {
       "id": "statement_of_account",
       "name": "Statement of Account / SOA / Out-of-Pocket Expenses (OPE)",
       "is_preset": true,
       "enabled": true,
-      "priority": 2,
+      "priority": 3,
       "match_keywords": [
         "Statement of Account",
         "SOA",
@@ -39,7 +54,7 @@
       "name": "Transmittal Sheet",
       "is_preset": true,
       "enabled": true,
-      "priority": 3,
+      "priority": 4,
       "match_keywords": [
         "Transmittal Sheet"
       ],
@@ -51,7 +66,7 @@
       "name": "Summary of Services / Services Rendered",
       "is_preset": true,
       "enabled": true,
-      "priority": 4,
+      "priority": 5,
       "match_keywords": [
         "Summary of Services Rendered",
         "Summary of Services",
@@ -65,7 +80,7 @@
       "name": "Corporate Certificates (Secretary's Certificate, Doc. No., Notarial)",
       "is_preset": true,
       "enabled": true,
-      "priority": 5,
+      "priority": 6,
       "match_keywords": [
         "Secretary's Certificate",
         "Certification of Capital Investment",
@@ -75,11 +90,30 @@
       "instructions": "- Check the document title/header on Page 1 (e.g. \"Secretary's Certificate\", \"Certification of Capital Investment\", \"Treasurer's Certificate\").\n- Check the notarial acknowledgment section (which may appear on Page 1 or on the LAST / signature page, and in any zoomed-in close-up crop) for \"Doc. No:\" / \"Doc. No.:\".\n- CRITICAL HANDWRITING & DIGIT DISCRIMINATION INSTRUCTIONS:\n  * Carefully inspect the pen-written / handwritten number next to \"Doc. No:\" / \"Doc. No.:\" on the signature page or zoomed notary crop.\n  * Distinguish each handwritten digit with extreme care based on its stroke anatomy (4 vs 7/9, 5 vs 0/8/9, etc.).\n- If \"Doc. No:\" with a document number is found, ALWAYS format the filename strictly using the EXACT document title as: \"<Exact_Certificate_Title> Doc. No. <Doc_No>.pdf\"\n  (e.g. \"Secretary's Certificate Doc. No. 384.pdf\", \"Certification of Capital Investment Doc. No. 320.pdf\").\n- If NO Doc. No. is found, use the Document Title followed by the date found on the first page in MM_DD_YYYY format (e.g. \"Certification of Capital Investment 08_18_2025.pdf\").\n- EXEMPTION TO 1-PAGE RULE: Notarized Corporate Certificates are explicitly EXEMPT from the hard 1-page restriction specifically for extracting \"Doc. No.\" and notarial acknowledgment details that appear on the last / signature page."
     },
     {
+      "id": "sec_filings",
+      "name": "SEC Filings & Reports (GIS, FES, AFS, General Information Sheet)",
+      "is_preset": true,
+      "enabled": true,
+      "priority": 7,
+      "match_keywords": [
+        "GENERAL_INFORMATION_SHEET",
+        "General Information Sheet",
+        "GIS",
+        "FES",
+        "AFS",
+        "Securities and Exchange Commission",
+        "SEC",
+        "Document Code"
+      ],
+      "naming_format": "<Document_Code>_<Company_Name>_<Period_Covered_Year>.pdf (e.g. GIS_1Sample Inc_2025.pdf, FES_1Sample Inc_2025.pdf)",
+      "instructions": "- For SEC filings, reports, and received submissions (such as General Information Sheet / GIS, Financial Statements / FES / AFS, etc.):\n- Look for the official SEC receiving receipt/page (Page 1) or document header:\n  * Extract the \"Document Code\" (e.g. \"GIS\", \"FES\", \"AFS\", \"MC28\"). If not explicitly labeled with \"Document Code:\", derive from document title (e.g. \"GENERAL INFORMATION SHEET\" -> \"GIS\", \"FINANCIAL STATEMENTS\" -> \"FES\" or \"AFS\"). Use uppercase for the document code.\n  * Extract the \"Company Name\" / \"Corporate Name\" (e.g. \"1SAMPLE INC.\" -> \"1Sample Inc\"). Strip descriptive phrases like \"doing business under the name and style of...\". Format in Title Case without a trailing period before the separator.\n  * Extract the \"Period Covered\" year (e.g. \"Period Covered: June 6, 2025\" -> \"2025\", \"FOR THE YEAR 2025\" -> \"2025\"). Extract the 4-digit year.\n- Filename MUST strictly follow the underscore-separated pattern:\n  \"<Document_Code>_<Company_Name>_<Period_Covered_Year>.pdf\"\n  (e.g. \"GIS_1Sample Inc_2025.pdf\", \"FES_1Sample Inc_2025.pdf\", \"AFS_1Sample Inc_2025.pdf\").\n- CRITICAL: Do NOT classify \"Certificate of Incorporation\" under this rule; Certificate of Incorporation uses its own rule: \"Certificate of Incorporation <COMPANY_REG_NO>.pdf\"."
+    },
+    {
       "id": "statutory_certificates",
       "name": "Registration Documents & Authority (SEC, BIR Form 2303, ATP, BIR 1903)",
       "is_preset": true,
       "enabled": true,
-      "priority": 6,
+      "priority": 8,
       "match_keywords": [
         "Certificate of Incorporation",
         "Certificate of Registration",
@@ -97,7 +131,7 @@
       "name": "Tax Returns & Declarations (Doc Stamp BIR 2000, 2000-OT)",
       "is_preset": true,
       "enabled": true,
-      "priority": 7,
+      "priority": 9,
       "match_keywords": [
         "Monthly Documentary Stamp Tax Declaration Return",
         "Declaration/Return",
@@ -111,7 +145,7 @@
       "name": "Documents with Subject or 'Re:' Line (Proposals, Letters)",
       "is_preset": true,
       "enabled": true,
-      "priority": 8,
+      "priority": 10,
       "match_keywords": [
         "Re:",
         "Re :",
@@ -125,7 +159,7 @@
       "name": "Other Standard Documents (Invoices, Receipts, Contracts, Reports)",
       "is_preset": true,
       "enabled": true,
-      "priority": 9,
+      "priority": 11,
       "match_keywords": [
         "Invoice",
         "Receipt",
@@ -141,7 +175,7 @@
       "name": "Unrecognized / Untitled / Unidentified Documents",
       "is_preset": true,
       "enabled": true,
-      "priority": 10,
+      "priority": 12,
       "match_keywords": [],
       "naming_format": "Unrecognized.pdf",
       "instructions": "- If the scanned document has NO clear document title/header, or is an arbitrary table/form/list, sign-in sheet, attendance log, roster, draft, attachment, or unidentified document:\n- CRITICAL: DO NOT hallucinate, guess, or invent document titles or client names.\n- ALWAYS name the file strictly: \"Unrecognized.pdf\".\n- Set \"client_name\": null (the pipeline will automatically route it to the active client folder).\n- Set \"doc_date\": null (or the visible document date formatted as MM/DD/YYYY if present)."

@@ -12,7 +12,7 @@ from src.dispatcher import AIAPIDispatcher
 from src.watch_manager import DynamicWatchManager
 from src.worker import worker_loop
 from src.client_manager import ClientManager
-from src.instructions_manager import get_instructions_manager, InstructionsManager
+from src.instructions_manager import InstructionsManager
 
 logger = logging.getLogger(__name__)
 
@@ -55,7 +55,8 @@ class PipelineDaemon:
         self.worker_threads: List[threading.Thread] = []
         self.watch_manager: Optional[DynamicWatchManager] = None
         self.handler: Optional[AsyncIngestionHandler] = None
-        self.dispatcher: Optional[AIAPIDispatcher] = None
+        self.dispatcher = AIAPIDispatcher.from_config(self.config)
+        self._mock_mode = False
         
         # Initialize Client Manager immediately so client selection works before daemon start
         base_watch = self.config.watch_directories[0] if self.config.watch_directories else os.getcwd()
@@ -69,7 +70,7 @@ class PipelineDaemon:
         self._lock = threading.Lock()
         
         # Initialize Instructions Manager
-        self.instructions_mgr: InstructionsManager = get_instructions_manager(instructions_file=instructions_file)
+        self.instructions_mgr = InstructionsManager(instructions_file=instructions_file)
 
         # Attach log listener handler
         self._log_handler = DaemonLogHandler(self.emit_event)
@@ -258,6 +259,15 @@ class PipelineDaemon:
         self.emit_status()
         return results
 
+    def apply_settings(self, config: PipelineConfig) -> None:
+        with self._lock:
+            self.config = config
+            self.dispatcher = AIAPIDispatcher.from_config(config, mock_mode=self._mock_mode)
+
+    def _get_processing_settings(self) -> tuple[PipelineConfig, AIAPIDispatcher]:
+        with self._lock:
+            return self.config, self.dispatcher
+
     def start(self, mock_mode: bool = False) -> bool:
         with self._lock:
             if self.is_running:
@@ -284,17 +294,9 @@ class PipelineDaemon:
             self.client_mgr.enable_active_client = self.config.enable_active_client
 
         # Initialize Dispatcher
-        is_mock = mock_mode or (self.config.api_key in ("your-api-key-here", "", "YOUR_OPENROUTER_API_KEY_HERE"))
-        self.dispatcher = AIAPIDispatcher(
-            api_key=self.config.api_key,
-            base_url=self.config.base_url,
-            model_name=self.config.model_name,
-            max_retries=self.config.max_retries,
-            backoff_factor=self.config.backoff_factor,
-            max_backoff_delay=self.config.max_backoff_delay,
-            mock_mode=is_mock
-        )
-        if is_mock:
+        self._mock_mode = mock_mode
+        self.apply_settings(self.config)
+        if self.dispatcher.mock_mode:
             logger.info("AI Dispatcher running in MOCK mode (no remote API calls).")
         else:
             logger.info(f"AI Dispatcher active using {self.config.provider.upper()} ({self.config.model_name}).")
@@ -329,7 +331,9 @@ class PipelineDaemon:
                     None,
                     self.processed_records,
                     self.client_mgr,
-                    self._on_worker_event
+                    self._on_worker_event,
+                    self._get_processing_settings,
+                    self.instructions_mgr,
                 ),
                 name=f"IngestionWorker-{i+1}",
                 daemon=True

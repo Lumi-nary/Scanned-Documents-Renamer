@@ -82,9 +82,20 @@ def _format_word_token(token: str) -> str:
     if upper_core in KNOWN_ACRONYMS:
         return upper_core + suffix
 
-    # 3. Alphanumeric tokens / initials with digits (e.g. J3, 3M, G4S)
+    # 3. Alphanumeric tokens / initials with digits (e.g. J3, 3M, G4S vs 1Sample)
     if re.search(r'[A-Za-z]', core) and re.search(r'\d', core):
-        return upper_core + suffix
+        letters_in_core = re.sub(r'[^A-Za-z]', '', core)
+        # If short acronym/initial (len <= 2 or no vowels), keep all caps (e.g. J3, 3M, G4S, B2B)
+        if len(letters_in_core) <= 2 or not any(v in letters_in_core.lower() for v in 'aeiouy'):
+            return upper_core + suffix
+        # If already mixed case (e.g. 1Sample), preserve it
+        if any(c.islower() for c in core) and any(c.isupper() for c in core):
+            return core + suffix
+        # Otherwise capitalize the letter portion (e.g. 1SAMPLE -> 1Sample, 1sample -> 1Sample)
+        m_parts = re.match(r'^(\d+)([A-Za-z]+)(.*)$', core)
+        if m_parts:
+            return m_parts.group(1) + m_parts.group(2).capitalize() + m_parts.group(3) + suffix
+        return core.capitalize() + suffix
 
     # 4. Single letter initials (e.g. "C." or "C" or "A.")
     if len(core.rstrip('.')) == 1:
@@ -204,7 +215,11 @@ INVALID_CLIENT_PHRASES = [
     'depose and state', 'duly sworn', 'board of directors',
     'having been', 'whom it may concern', 'open and maintain',
     'filipino', 'legal age', 'duly elected', 'republic of the',
-    'know all men', 'subscribed and sworn', 'notary public'
+    'know all men', 'subscribed and sworn', 'notary public',
+    'the corporation', 'a corporation', 'the company', 'a company',
+    'the entity', 'a domestic corporation', 'domestic corporation',
+    'stock corporation', 'non-stock corporation', 'foreign corporation',
+    'the bank'
 ]
 
 def extract_client_name_from_pdf(
@@ -268,21 +283,35 @@ def extract_client_name_from_pdf(
                         return format_client_name(client)
 
         if full_search or p1_search:
-            # 1. Corporate Officer Pattern (Secretary, Treasurer, President, etc.)
-            OFFICER_ROLES = r'(?:(?:Corporate|Company)\s+Secretary|Secretary|Treasurer|Corporate\s+Treasurer|President|Corporate\s+President|Managing\s+Director|Director|Chairman|Trustee)'
-            officer_match = re.search(
-                r'(?:I\s+am\s+the\s+|being\s+the\s+(?:duly\s+)?(?:elected\s+and\s+)?(?:qualified\s+)?|duly\s+(?:elected\s+and\s+)?qualified\s+|elected\s+and\s+qualified\s+|incumbent\s+|being\s+the\s+)?' + OFFICER_ROLES + r'\s+(?:of\s+)?([A-Za-z0-9\s,\.\-&]+?)(?:\s*,\s*\[\s*hereinafter|\s*\[\s*hereinafter|\s*,\s*\(\s*(?:the|hereinafter)|\s*\(\s*(?:the|hereinafter)|\s*,\s*a\s+(?:domestic\s+)?corporation|\s*,\s*after|\s*,\s*with\s+principal|\s*\n\s*\n|\.\s)',
-                full_search,
+            # 1. SEC Documents & Receipts: Company Name / Corporate Name Pattern
+            # E.g. "Company Name: 1SAMPLE INC." or "CORPORATE NAME: 1sample Inc. doing business under..."
+            sec_cname_match = re.search(
+                r'(?:^|\n)\s*(?:Company\s*Name|Corporate\s*Name|Name\s+of\s+(?:the\s+)?Corporation)\s*[:\-#]?\s*([^\n\r]+)',
+                p1_search if re.search(r'(?:Company|Corporate)\s*Name', p1_search, re.IGNORECASE) else full_search,
                 re.IGNORECASE
             )
-            if officer_match:
-                raw_cname = officer_match.group(1).strip().rstrip(',').strip()
-                # Normalize line breaks within corporate entity names
-                raw_cname = re.sub(r'[\r\n]+', ' ', raw_cname).strip()
-                # Strip any accidental notarial markers concatenated in OCR or multi-line text
-                raw_cname = re.sub(r'\b(?:Doc|Page|Book|Series)\b.*$', '', raw_cname, flags=re.IGNORECASE).strip()
-                if 3 <= len(raw_cname) <= 80 and not any(k in raw_cname.lower() for k in INVALID_CLIENT_PHRASES):
-                    return format_client_name(raw_cname)
+            if sec_cname_match:
+                raw_cname = sec_cname_match.group(1).strip()
+                clean_cname = re.split(r'\b(?:doing\s+business\s+under|d/?b/?a|operating\s+under|the\s+name\s+and\s+style\s+of)\b', raw_cname, flags=re.IGNORECASE)[0].strip()
+                clean_cname = re.sub(r'[\r\n\t]+', ' ', clean_cname).strip()
+                clean_cname = re.sub(r'\b(?:Doc|Page|Book|Series)\b.*$', '', clean_cname, flags=re.IGNORECASE).strip()
+                if 2 <= len(clean_cname) <= 80 and not any(k in clean_cname.lower() for k in INVALID_CLIENT_PHRASES):
+                    formatted = format_client_name(clean_cname)
+                    if formatted and formatted.lower() != "general clients":
+                        # Return without trailing dot to match SEC document naming (e.g. "1Sample Inc")
+                        return formatted.rstrip('.')
+
+            # 2. Corporate Officer Pattern (Secretary, Treasurer, President, etc.)
+            OFFICER_ROLES = r'(?:(?:Corporate|Company)\s+Secretary|Secretary|Treasurer|Corporate\s+Treasurer|President|Corporate\s+President|Managing\s+Director|Director|Chairman|Trustee)'
+            officer_pat = r'(?:I\s+am\s+the\s+|being\s+the\s+(?:duly\s+)?(?:elected\s+and\s+)?(?:qualified\s+)?|duly\s+(?:elected\s+and\s+)?qualified\s+|elected\s+and\s+qualified\s+|incumbent\s+|being\s+the\s+)?' + OFFICER_ROLES + r'\s+(?:of\s+)?([A-Za-z0-9\s,\.\-&]+?)(?:\s*,\s*\[\s*hereinafter|\s*\[\s*hereinafter|\s*,\s*\(\s*(?:the|hereinafter)|\s*\(\s*(?:the|hereinafter)|\s*,\s*a\s+(?:domestic\s+)?corporation|\s*,\s*after|\s*,\s*with\s+principal|\s*\n\s*\n|\.\s)'
+            for m in re.finditer(officer_pat, full_search, re.IGNORECASE):
+                candidate = m.group(1).strip().rstrip(',').strip()
+                candidate = re.sub(r'[\r\n]+', ' ', candidate).strip()
+                candidate = re.sub(r'\b(?:Doc|Page|Book|Series)\b.*$', '', candidate, flags=re.IGNORECASE).strip()
+                if candidate.lower().strip() in ('the corporation', 'corporation', 'the company', 'company', 'the entity', 'entity', 'the applicant', 'applicant', 'stock corporation', 'the bank'):
+                    continue
+                if 3 <= len(candidate) <= 80 and not any(k in candidate.lower() for k in INVALID_CLIENT_PHRASES):
+                    return format_client_name(candidate)
 
             # 2. Known Clients / Direct Header search
             if 'beacon homes' in full_search.lower():
@@ -535,7 +564,10 @@ class ClientManager:
             if not self.enable_active_client:
                 clean_name = str(extracted_name).strip() if extracted_name else ""
                 if clean_name and clean_name.lower() not in ("general clients", "temporary", "temp", "none", "null", "unrecognized", ""):
+                    has_trailing_dot = clean_name.endswith('.')
                     formatted = format_client_name(clean_name)
+                    if not has_trailing_dot:
+                        formatted = formatted.rstrip('.')
                     return formatted, False
                 return fallback, False
 
@@ -545,7 +577,10 @@ class ClientManager:
 
             clean_name = str(extracted_name).strip() if extracted_name else ""
             if clean_name and clean_name.lower() not in ("general clients", "temporary", "temp", "none", "null", "unrecognized", ""):
+                has_trailing_dot = clean_name.endswith('.')
                 formatted = format_client_name(clean_name)
+                if not has_trailing_dot:
+                    formatted = formatted.rstrip('.')
                 self.active_client = formatted
                 return formatted, False
 
